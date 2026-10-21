@@ -63,7 +63,13 @@ export default function MyTickets() {
   const userTickets = (user?.role === 'User' || user?.role === 'Client User' || user?.role?.toLowerCase() === 'clientuser') 
     ? (user?.isPrimaryContact && ticketScope === 'all'
         ? tickets 
-        : tickets.filter(t => t.creatorId === user?.id || t.creatorId === user?._id || t.user === user?.name)) 
+        : tickets.filter(t => 
+            t.creatorId === user?.id || 
+            t.creatorId === user?._id || 
+            t.user === user?.name ||
+            (t.clientUserId && (t.clientUserId === user?.id || t.clientUserId === user?._id)) ||
+            (t.original?.clientUser && (t.original.clientUser === user?.id || t.original.clientUser === user?._id || t.original.clientUser?._id === user?._id))
+          )) 
     : tickets;
   
   const filteredTickets = userTickets.filter(t => {

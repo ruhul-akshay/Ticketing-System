@@ -87,7 +87,16 @@ export default function Dashboard() {
   }, [user]);
   
   const dashboardTickets = React.useMemo(() => {
-    return (user?.role === 'User' || user?.role === 'Client User') ? tickets.filter(t => t.creatorId === user?.id || t.user === user?.name) : tickets;
+    const isClient = user?.role === 'User' || user?.role === 'Client User' || user?.role?.toLowerCase() === 'clientuser';
+    if (!isClient) return tickets;
+    if (user?.isPrimaryContact) return tickets;
+    return tickets.filter(t => 
+      t.creatorId === user?.id || 
+      t.creatorId === user?._id || 
+      t.user === user?.name ||
+      (t.clientUserId && (t.clientUserId === user?.id || t.clientUserId === user?._id)) ||
+      (t.original?.clientUser && (t.original.clientUser === user?.id || t.original.clientUser === user?._id || t.original.clientUser?._id === user?._id))
+    );
   }, [tickets, user]);
 
   const openTickets = dashboardTickets.filter(t => t.status === 'Open').length;
@@ -169,14 +178,15 @@ export default function Dashboard() {
         });
       }
 
-      // Latest comment event
-      const latestRemark = t.original?.remarks?.[t.original.remarks.length - 1];
+      // Latest comment event (filter out internal notes for client dashboard)
+      const visibleRemarks = (t.original?.remarks || []).filter(r => !r.isInternal);
+      const latestRemark = visibleRemarks[visibleRemarks.length - 1];
       if (latestRemark) {
         acts.push({
           title: 'New Response',
-          desc: latestRemark.comment,
-          time: formatRelativeTime(latestRemark.createdAt),
-          rawTime: new Date(latestRemark.createdAt),
+          desc: latestRemark.text || latestRemark.comment,
+          time: formatRelativeTime(latestRemark.addedAt || latestRemark.createdAt),
+          rawTime: new Date(latestRemark.addedAt || latestRemark.createdAt),
           icon: <Clock size={16} className="text-blue-400" />
         });
       }

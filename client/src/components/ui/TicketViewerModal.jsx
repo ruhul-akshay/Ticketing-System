@@ -156,6 +156,7 @@ export default function TicketViewerModal({ ticket: initialTicket, isOpen = true
   });
 
   const { fetchTickets } = useTicketStore();
+  const refreshTicket = useTicketStore(state => state.refreshTicket);
   const { user } = useAuthStore();
   const navigate = useNavigate();
 
@@ -305,7 +306,7 @@ ${ticket.original?.solution || ticket.solution || 'No solution recorded yet.'}
 
 5. REMARKS / CONVERSATION HISTORY
 --------------------------------------------------
-${(ticket.original?.remarks || []).map((remark, idx) => {
+${(ticket.original?.remarks || []).filter(r => !isClientRole || !r.isInternal).map((remark, idx) => {
   const sender = remark.addedBy?.name || 'System';
   const role = remark.addedBy?.role || 'Staff';
   const dateStr = remark.addedAt ? new Date(remark.addedAt).toLocaleString() : '—';
@@ -320,7 +321,7 @@ ${(ticket.original?.remarks || []).map((remark, idx) => {
 ${(ticket.assignmentHistory || []).map((history, idx) => {
   const dateStr = history.actionDate ? new Date(history.actionDate).toLocaleString() : '—';
   const action = history.action === 'initial_assignment' ? 'Auto Assign' : history.action === 'assign' ? 'Assign' : 'Forward';
-  const remarks = history.remarks ? `\nRemarks: "${history.remarks}"` : '';
+  const remarks = (!isClientRole && history.remarks) ? `\nRemarks: "${history.remarks}"` : '';
   if (history.action === 'initial_assignment') {
     return `[${dateStr}] Auto Assigned to Super Admin: ${history.assignedTo?.name || 'Super Admin'}${remarks}`;
   } else if (history.action === 'assign') {
@@ -349,7 +350,7 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
   const isSameClient = isClientRole && user.client && (ticket.createdBy?.client?._id === user.client || ticket.createdBy?.client === user.client || ticket.clientName === user.clientName);
   const isOwner = ticket.creatorId && user && isClientRole && (ticket.creatorId === user.id || ticket.creatorId === user._id || (user.isPrimaryContact && isSameClient));
   const hasNoFeedback = !ticket.original?.feedback?.rating;
-  const isResolved = ticket.status === 'Resolved';
+  const isResolved = ticket.status?.toLowerCase() === 'resolved';
   const rawTicketId = ticket.original?._id || ticket.id;
 
   const grandTotalHours = React.useMemo(() => {
@@ -450,7 +451,9 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
 
     setIsSubmitting(true);
     try {
-      await useTicketStore.getState().updateTicketStatus(ticket.id, ticket.status, text, null, [], [], files, isInternal);
+      const ticketId = ticket.id || ticket._id || ticket.original?._id;
+      if (!ticketId) throw new Error('Ticket ID not found');
+      await useTicketStore.getState().updateTicketStatus(ticketId, ticket.status, text, null, [], [], files, isInternal);
       setReplyText('');
       setReplyFiles([]);
       setIsInternal(false);
@@ -1222,7 +1225,7 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
                               )}
                             </div>
 
-                            {item.remarks && (
+                            {!isClientRole && item.remarks && (
                               <div className="p-2.5 bg-amber-500/[0.04] dark:bg-amber-500/[0.06] border border-amber-500/20 rounded-xl">
                                 <span className="text-[10px] font-black uppercase text-amber-600 dark:text-amber-400 block mb-0.5">
                                   Instructions / Remarks:
@@ -1654,15 +1657,22 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
               </h3>
               
               <div className="space-y-6 max-h-[500px] overflow-y-auto pr-3 mb-6 scroll-smooth custom-scrollbar relative z-10">
-                {(!ticket.original?.remarks || ticket.original.remarks.length === 0) ? (
-                  <div className="bg-white dark:bg-black/20 border border-slate-200 dark:border-white/5 p-12 rounded-2xl text-center backdrop-blur-sm">
-                    <div className="w-16 h-16 bg-blue-500/10 dark:bg-white/5 rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-500/20 dark:border-white/5">
-                      <Radio size={24} className="text-blue-500 dark:text-blue-400 animate-pulse" />
-                    </div>
-                    <p className="text-slate-600 dark:text-slate-400 text-xs font-bold uppercase tracking-wider">No remarks recorded yet</p>
-                  </div>
-                ) : (
-                  ticket.original.remarks.map((remark, index) => {
+                {(() => {
+                  const allRemarks = ticket.original?.remarks || ticket.remarks || [];
+                  const remarksList = isClientRole ? allRemarks.filter(r => !r.isInternal) : allRemarks;
+
+                  if (remarksList.length === 0) {
+                    return (
+                      <div className="bg-white dark:bg-black/20 border border-slate-200 dark:border-white/5 p-12 rounded-2xl text-center backdrop-blur-sm">
+                        <div className="w-16 h-16 bg-blue-500/10 dark:bg-white/5 rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-500/20 dark:border-white/5">
+                          <Radio size={24} className="text-blue-500 dark:text-blue-400 animate-pulse" />
+                        </div>
+                        <p className="text-slate-600 dark:text-slate-400 text-xs font-bold uppercase tracking-wider">No remarks recorded yet</p>
+                      </div>
+                    );
+                  }
+
+                  return remarksList.map((remark, index) => {
                     const remarkRoleLower = remark.addedBy?.role?.toLowerCase()?.replace(/\s+/g, '') || '';
                     const isAdmin = remarkRoleLower === 'consultant' || remarkRoleLower === 'admin' || remarkRoleLower === 'superadmin';
                     const senderName = remark.addedBy?.name || 'System';
@@ -1786,15 +1796,15 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
                         </div>
                       </div>
                     );
-                  })
-                )}
+                  });
+                })()}
               </div>
 
               {/* Conversation Reply Input — visible for all non-Resolved tickets */}
-              {ticket.status !== 'Resolved' && (
+              {!isResolved && (
                 <div className="relative group">
                   <div className="relative">
-                    {['consultant', 'admin', 'superadmin'].includes(user?.role?.toLowerCase()) && (
+                    {isCurrentConsultant && (
                       <div className="flex flex-wrap items-center gap-3 mb-2.5 ml-1">
                         <span className="text-[10px] font-black text-slate-600 dark:text-slate-400 uppercase tracking-widest select-none">Reply Destination</span>
                         <div className="flex bg-slate-200/70 dark:bg-[#181f2b] p-1 rounded-xl border border-slate-300 dark:border-white/5 shadow-inner">

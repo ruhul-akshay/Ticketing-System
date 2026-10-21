@@ -83,9 +83,10 @@ export const sendNewMessageNotificationEmail = async (
   messageTextParam,
   senderParam,
   recipientRoleParam = 'clientuser',
-  recipientNameParam = ''
+  recipientNameParam = '',
+  isInternalParam = false
 ) => {
-  let to, ticket, messageText, sender, recipientRole, recipientName;
+  let to, ticket, messageText, sender, recipientRole, recipientName, isInternal;
   if (typeof toOrOpts === 'object' && toOrOpts !== null && !Array.isArray(toOrOpts) && toOrOpts.to) {
     ({
       to,
@@ -94,6 +95,7 @@ export const sendNewMessageNotificationEmail = async (
       sender = senderParam,
       recipientRole = 'clientuser',
       recipientName = '',
+      isInternal = false,
     } = toOrOpts);
   } else {
     to = toOrOpts;
@@ -102,16 +104,25 @@ export const sendNewMessageNotificationEmail = async (
     sender = senderParam;
     recipientRole = recipientRoleParam;
     recipientName = recipientNameParam;
+    isInternal = isInternalParam;
   }
 
   if (!to || !ticket) return;
 
+  const isInternalFlag = Boolean(isInternal === true || isInternal === 'true');
+  const cleanRecipientRole = (recipientRole || '').toLowerCase().replace(/[\s_-]+/g, '');
+  const isClientRecipient = cleanRecipientRole === 'clientuser' || cleanRecipientRole === 'user' || cleanRecipientRole === 'customer';
+
+  // Strict guard: NEVER send internal notes to client users
+  if (isInternalFlag && isClientRecipient) {
+    console.warn(`[Email Guard] Blocked sending internal note to client user: ${to}`);
+    return;
+  }
+
   const senderName = sender?.name || 'A team member';
-  const senderRole = (sender?.role || '').toLowerCase();
+  const senderRole = (sender?.role || '').toLowerCase().replace(/[\s_-]+/g, '');
   const senderRoleLabel = senderRole === 'superadmin' ? 'Super Admin'
     : senderRole === 'consultant' ? 'Consultant' : 'Customer';
-
-  const isClientRecipient = (recipientRole || '').toLowerCase() === 'clientuser';
   const clientName = ticket.client?.name || ticket.createdBy?.client?.name || ticket.clientName || '—';
   const assignedName = ticket.assignedTo?.name || (ticket.assignedConsultants?.length ? ticket.assignedConsultants.map(c => c.name).join(', ') : 'Unassigned');
   const creatorName = ticket.createdBy?.name || 'Customer';
@@ -248,10 +259,11 @@ export const notifyConversationParticipants = async ({
       if (email === senderEmailLower) return;
       if (user._id && String(user._id) === senderIdStr) return;
 
-      const role = (user.role || fallbackRole || 'clientuser').toLowerCase();
+      const rawRole = (user.role || fallbackRole || 'clientuser').toLowerCase().replace(/[\s_-]+/g, '');
+      const isStaff = rawRole === 'consultant' || rawRole === 'admin' || rawRole === 'superadmin';
 
-      // If internal message, NEVER send to client users / customers
-      if (isInternalFlag && (role === 'clientuser' || role === 'user' || role === 'customer')) {
+      // If internal message, ONLY staff (consultants/admins/superadmins) can receive it!
+      if (isInternalFlag && !isStaff) {
         return;
       }
 
@@ -303,7 +315,7 @@ export const notifyConversationParticipants = async ({
     if (Array.isArray(populatedTicket.remarks)) {
       populatedTicket.remarks.forEach(rem => {
         if (rem.addedBy) {
-          addRecipient(rem.addedBy, rem.addedBy.role || 'consultant');
+          addRecipient(rem.addedBy, rem.addedBy.role || 'clientuser');
         }
       });
     }
@@ -355,6 +367,7 @@ export const notifyConversationParticipants = async ({
         sender,
         recipientRole: recipient.role,
         recipientName: recipient.name,
+        isInternal: isInternalFlag,
       }).catch(err => {
         console.error(`❌ Conversation email to ${recipient.email} failed:`, err.message);
       });

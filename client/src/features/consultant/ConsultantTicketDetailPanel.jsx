@@ -44,6 +44,7 @@ export default function ConsultantTicketDetailPanel({
   });
 
   const { fetchTickets, forwardTicket, updateWorkLog, deleteWorkLog } = useTicketStore();
+  const refreshTicket = useTicketStore(state => state.refreshTicket);
   const { consultants: admins, fetchConsultants: fetchAdmins, isLoading: adminsLoading } =
     useConsultantStore();
 
@@ -80,16 +81,17 @@ export default function ConsultantTicketDetailPanel({
     { date: new Date().toISOString().slice(0, 10), hours: '', minutes: '' }
   ]);
 
-  // Polling for ticket updates
+  // Real-time polling — use refreshTicket (single ticket, bypasses 30s cache)
+  // so new messages from other participants appear within 5 seconds
   useEffect(() => {
-    if (!initialTicket || !liveTicket) return;
+    if (!initialTicket || !rawTicketId) return;
 
     const interval = setInterval(() => {
-      fetchTickets().catch((err) => console.error('Error polling tickets:', err));
-    }, 4000);
+      refreshTicket(rawTicketId).catch((err) => console.error('Error polling ticket:', err));
+    }, 5000);
 
     return () => clearInterval(interval);
-  }, [liveTicket?.id, fetchTickets, initialTicket]);
+  }, [rawTicketId, refreshTicket, initialTicket]);
 
   // Auto fetch consultants and mark ticket opened
   useEffect(() => {
@@ -257,10 +259,19 @@ export default function ConsultantTicketDetailPanel({
         throw new Error(errData.message || 'Failed to send message.');
       }
 
+      // Parse and immediately merge the server response (avoids cache delay)
+      const responseData = await response.json().catch(() => null);
+      const rawUpdated = responseData?.ticket || responseData;
+      if (rawUpdated) {
+        const updatedTicket = mapTicketFromApi(rawUpdated);
+        useTicketStore.setState((state) => ({
+          tickets: state.tickets.map(t => t.id === updatedTicket.id ? updatedTicket : t)
+        }));
+      }
+
       setReply('');
       setRemarkFiles([]);
       setIsInternal(false);
-      await fetchTickets();
     } catch (err) {
       alert(err.message || 'Error updating ticket conversation');
     } finally {

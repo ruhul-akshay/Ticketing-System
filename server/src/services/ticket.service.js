@@ -25,30 +25,6 @@ const checkConsultantOnLeave = async (consultantId) => {
 };
 
 
-const checkClientUserAccess = async (currentUser, ticket) => {
-  if (currentUser.role !== 'clientuser') return true;
-  
-  const creatorId = ticket.createdBy?._id || ticket.createdBy;
-  if (!creatorId) return false;
-  
-  if (creatorId.toString() === currentUser._id.toString()) {
-    return true;
-  }
-  
-  if (currentUser.isPrimaryContact && currentUser.client) {
-    let creator = ticket.createdBy;
-    if (creator && creator.client) {
-      return creator.client.toString() === currentUser.client.toString();
-    }
-    const userDoc = await ClientUser.findById(creatorId).select('client');
-    if (userDoc && userDoc.client) {
-      return userDoc.client.toString() === currentUser.client.toString();
-    }
-  }
-  
-  return false;
-};
-
 const getCleanIdString = (id) => {
   if (!id) return '';
   if (typeof id === 'string') return id.trim().toLowerCase();
@@ -76,6 +52,67 @@ const matchIds = (id1, id2) => {
   const str1 = getCleanIdString(id1);
   const str2 = getCleanIdString(id2);
   return str1 && str2 && str1 === str2;
+};
+
+const checkClientUserAccess = async (currentUser, ticket) => {
+  if (currentUser.role !== 'clientuser') return true;
+  
+  const currentUserId = getCleanIdString(currentUser._id || currentUser.id);
+  const currentUserClientId = getCleanIdString(currentUser.client?._id || currentUser.client);
+  const currentUserEmail = (currentUser.email || '').toLowerCase().trim();
+
+  // 1. Ticket creator
+  const creatorId = getCleanIdString(ticket.createdBy?._id || ticket.createdBy);
+  if (creatorId && creatorId === currentUserId) {
+    return true;
+  }
+
+  // 2. Designated client contact user on the ticket
+  const ticketClientUserId = getCleanIdString(ticket.clientUser?._id || ticket.clientUser);
+  if (ticketClientUserId && ticketClientUserId === currentUserId) {
+    return true;
+  }
+
+  // 3. User is in the ticket's CC email list
+  if (currentUserEmail && ticket.ccEmails && Array.isArray(ticket.ccEmails)) {
+    if (ticket.ccEmails.some(e => e && e.toLowerCase().trim() === currentUserEmail)) {
+      return true;
+    }
+  }
+
+  // 4. Ticket is associated with the user's client company (ticket.client)
+  const ticketClientId = getCleanIdString(ticket.client?._id || ticket.client);
+  if (currentUserClientId && ticketClientId && ticketClientId === currentUserClientId) {
+    // Primary contact always has access to their company's tickets
+    if (currentUser.isPrimaryContact) {
+      return true;
+    }
+    // For non-primary client users: if ticket is visible to client or not internal
+    if (ticket.isVisibleToClient || !ticket.isInternal) {
+      return true;
+    }
+  }
+
+  // 5. Creator belongs to the same client company
+  if (currentUserClientId && creatorId) {
+    let creatorClientId = getCleanIdString(ticket.createdBy?.client?._id || ticket.createdBy?.client);
+    if (!creatorClientId) {
+      const userDoc = await ClientUser.findById(creatorId).select('client');
+      creatorClientId = getCleanIdString(userDoc?.client?._id || userDoc?.client);
+    }
+    if (creatorClientId && creatorClientId === currentUserClientId) {
+      // Primary contact has access to all tickets created by their team
+      if (currentUser.isPrimaryContact) {
+        return true;
+      }
+      // Non-primary client user has access if non-internal ticket
+      if (!ticket.isInternal) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 };
 
 const isAuthorizedConsultant = (currentUser, ticket) => {
@@ -228,8 +265,10 @@ export const getTickets = async (currentUser) => {
     .sort({ updatedAt: -1, createdAt: -1 });
 
   return tickets.map(t => {
-    const tObj = t.toObject();
-    if (currentUser.role === 'clientuser' && tObj.remarks) {
+    const tObj = t.toObject ? t.toObject() : t;
+    const roleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+    const isClient = roleLower === 'clientuser' || roleLower === 'user';
+    if (isClient && tObj.remarks) {
       tObj.remarks = tObj.remarks.filter(r => !r.isInternal);
     }
     return {
@@ -412,7 +451,9 @@ export const getTicketById = async (currentUser, id) => {
   }
 
   const ticketObj = ticket.toObject();
-  if (currentUser.role === 'clientuser' && ticketObj.remarks) {
+  const roleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+  const isClient = roleLower === 'clientuser' || roleLower === 'user';
+  if (isClient && ticketObj.remarks) {
     ticketObj.remarks = ticketObj.remarks.filter(r => !r.isInternal);
   }
 
@@ -658,24 +699,36 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
     throw new AppError('Access denied: You are not assigned or associated with this ticket.', 403);
   }
 
-  if (reqUserRole === 'clientuser') {
-    if (ticket.status !== 'pending') {
-      const { workLog, workLogs, remarks, solution, ...restBody } = data;
-      const hasStatusChange = restBody.status && restBody.status !== ticket.status;
-      const hasOtherChanges = Object.keys(restBody).some(key => key !== 'status' && key !== 'remarks');
-      const hasOtherFiles = files && Object.keys(files).some(key => key !== 'remarkAttachments');
-
-      if (hasStatusChange || hasOtherChanges || hasOtherFiles || solution || workLog || workLogs) {
-        throw new AppError('You can only add messages/remarks to this ticket.', 403);
-      }
-    }
-  }
-
   const { workLog, workLogs, remarks, solution, ...restBody } = data;
+
+  if (reqUserRole === 'clientuser') {
+    const hasAccess = await checkClientUserAccess(currentUser, ticket);
+    if (!hasAccess) {
+      throw new AppError('Access denied: You do not have permission to access this ticket.', 403);
+    }
+
+    if (solution || workLog || workLogs) {
+      throw new AppError('You can only add messages/remarks to this ticket.', 403);
+    }
+
+    // Client users add conversation remarks/attachments; strip status and metadata so existing status is preserved
+    delete restBody.status;
+    delete restBody.isInternal;
+    delete restBody.assignedTo;
+    delete restBody.assignedConsultants;
+    delete restBody.department;
+    delete restBody.priority;
+    delete restBody.title;
+    delete restBody.description;
+    delete restBody.category;
+    delete restBody.client;
+    delete restBody.clientUser;
+    delete restBody.createdBy;
+  }
   
   const isWorkLogOnlyUpdate = (workLog || workLogs) && !remarks && !(files?.remarkAttachments?.length > 0);
 
-  if (oldStatus === 'resolved') {
+  if (oldStatus?.toLowerCase() === 'resolved') {
     const hasStatusChange = restBody.status && restBody.status.toLowerCase() !== 'resolved';
     const hasRemarks = (remarks && remarks.trim().length > 0) || (files && files.remarkAttachments && files.remarkAttachments.length > 0);
     if (hasStatusChange) {
@@ -696,12 +749,15 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
 
   Object.assign(ticket, { ...restBody, solution });
 
-  if (remarks && typeof remarks === 'string' && remarks.trim().length > 0) {
+  const hasRemarkText = remarks && typeof remarks === 'string' && remarks.trim().length > 0;
+  const hasRemarkFiles = files && files.remarkAttachments && files.remarkAttachments.length > 0;
+
+  if (hasRemarkText || hasRemarkFiles) {
     ticket.remarks.push({
-      text: remarks,
+      text: hasRemarkText ? remarks.trim() : '',
       addedBy: currentUser._id,
       addedAt: new Date(),
-      isInternal: data.isInternal === 'true' || data.isInternal === true
+      isInternal: reqUserRole === 'clientuser' ? false : (data.isInternal === 'true' || data.isInternal === true)
     });
   }
 
@@ -854,16 +910,17 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
     }
   }
 
-  if (remarks && typeof remarks === 'string' && remarks.trim().length > 0) {
+  if (hasRemarkText || hasRemarkFiles) {
+    const isInternalFlag = reqUserRole === 'clientuser' ? false : (data.isInternal === 'true' || data.isInternal === true);
     notifyConversationParticipants({
       ticket,
-      messageText: remarks.trim(),
+      messageText: hasRemarkText ? remarks.trim() : 'Sent an attachment',
       sender: currentUser,
-      isInternal: false
+      isInternal: isInternalFlag
     }).catch(err => console.error('STATUS CONVERSATION EMAIL NOTIFICATION ERROR:', err.message));
   }
   
-  return await Ticket.findById(ticket._id).populate([
+  const updatedDoc = await Ticket.findById(ticket._id).populate([
     { path: 'createdBy', select: 'name email clientName client', populate: { path: 'client', select: 'name' } },
     { path: 'assignedTo', select: 'name email role' },
     { path: 'assignedConsultants', select: 'name email role' },
@@ -876,6 +933,15 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
     { path: 'assignmentHistory.forwardedTo', select: 'name email role' },
     { path: 'workLogs.addedBy', select: 'name email role' }
   ]);
+
+  const updatedObj = updatedDoc ? updatedDoc.toObject() : null;
+  const roleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+  const isClient = roleLower === 'clientuser' || roleLower === 'user';
+  if (updatedObj && isClient && updatedObj.remarks) {
+    updatedObj.remarks = updatedObj.remarks.filter(r => !r.isInternal);
+  }
+
+  return updatedObj;
 };
 
 export const deleteTicket = async (id) => {
@@ -1157,7 +1223,7 @@ export const addRemarkOnly = async (currentUser, id, text, isInternal = false) =
     throw new AppError('Ticket not found', 404);
   }
 
-  if (ticket.status === 'resolved') {
+  if (ticket.status?.toLowerCase() === 'resolved') {
     throw new AppError('Ticket is already resolved. No further conversation is allowed.', 400);
   }
 
@@ -1182,15 +1248,15 @@ export const addRemarkOnly = async (currentUser, id, text, isInternal = false) =
     }
   }
 
+  const isInternalFlag = reqUserRole === 'clientuser' ? false : (isInternal === 'true' || isInternal === true);
+
   ticket.remarks.push({
     text,
     addedBy: currentUser._id,
-    isInternal: isInternal === 'true' || isInternal === true
+    isInternal: isInternalFlag
   });
 
   await ticket.save();
-
-  const isInternalFlag = isInternal === 'true' || isInternal === true;
 
   notifyConversationParticipants({
     ticket,
@@ -1205,12 +1271,14 @@ export const addRemarkOnly = async (currentUser, id, text, isInternal = false) =
     .populate({ path: 'department', select: 'name' })
     .populate({ path: 'remarks.addedBy', select: 'name email role' });
 
-  return updatedTicket;
+  const updatedObj = updatedTicket ? updatedTicket.toObject() : null;
+  const roleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+  const isClient = roleLower === 'clientuser' || roleLower === 'user';
+  if (updatedObj && isClient && updatedObj.remarks) {
+    updatedObj.remarks = updatedObj.remarks.filter(r => !r.isInternal);
+  }
 
-  // Return the populated document — it was already fetched above for email sending.
-  // Returning the raw `ticket` Mongoose doc would give the client unpopulated IDs
-  // for remarks.addedBy, assignedTo, etc.
-  return updatedTicket;
+  return updatedObj;
 };
 
 export const assignTicket = async (currentUser, id, consultantId, remarks, ccConsultantIds = []) => {
@@ -1469,7 +1537,8 @@ export const downloadAttachment = async (currentUser, ticketId, attachmentId) =>
     throw new AppError('Access denied', 403);
   }
 
-  if (currentUser.role === 'clientuser' && isInternalRemarkAttachment) {
+  const dlRoleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+  if ((dlRoleLower === 'clientuser' || dlRoleLower === 'user') && isInternalRemarkAttachment) {
     throw new AppError('Access denied: This is an internal attachment.', 403);
   }
 

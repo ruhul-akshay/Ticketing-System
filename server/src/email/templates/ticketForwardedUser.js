@@ -63,8 +63,6 @@ export const sendTicketForwardedUserEmail = async (
 
     ${forwardingCard}
 
-    ${remarks ? descriptionBlock('Transfer Notes / Remarks', remarks) : ''}
-
     ${detailTable([
       infoRow('Ticket No.', ticket.ticketNumber),
       infoRow('Subject',    ticket.title),

@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import api from '../api/mockAxios';
 
-const CACHE_TTL_MS = 30 * 1000; // 30 seconds
+const CACHE_TTL_MS = 30 * 1000; // 30 seconds — for bulk list fetches
+const CONVERSATION_POLL_MS = 5 * 1000; // 5 seconds — for single-ticket conversation sync
 
 export const mapTicketFromApi = (t) => {
   if (!t) return null;
@@ -31,7 +32,8 @@ export const mapTicketFromApi = (t) => {
       : (t.department || 'Unassigned'),
     user: t.createdBy?.name || t.user || 'System',
     creatorId: t.createdBy?._id || null,
-    clientId: t.createdBy?.client?._id || t.createdBy?.client || null,
+    clientUserId: t.clientUser?._id || t.clientUser || null,
+    clientId: t.createdBy?.client?._id || t.createdBy?.client || t.client?._id || t.client || null,
     clientName: (() => {
       const c = t.createdBy?.client;
       if (c && typeof c === 'object' && c.name) return c.name;
@@ -101,6 +103,33 @@ export const useTicketStore = create((set, get) => ({
     set({ _fetchPromise: promise });
     return promise;
   },
+
+  /**
+   * Fetches a single ticket by ID and merges it into the store.
+   * ALWAYS bypasses the 30s cache — used for real-time conversation sync.
+   */
+  refreshTicket: async (id) => {
+    if (!id) return;
+    try {
+      const response = await api.get(`/tickets/${id}`);
+      const raw = response.data?.ticket || response.data;
+      if (!raw) return;
+      const updated = mapTicketFromApi(raw);
+      set((state) => ({
+        tickets: state.tickets.some(t => t.id === updated.id)
+          ? state.tickets.map(t => t.id === updated.id ? updated : t)
+          : [updated, ...state.tickets],
+        // Bump lastFetched so bulk polling doesn't immediately re-fetch everything
+        lastFetched: Date.now(),
+      }));
+      return updated;
+    } catch (err) {
+      // 403/404 are expected if the ticket is no longer accessible; silently ignore
+      if (err?.response?.status !== 403 && err?.response?.status !== 404) {
+        console.error('[Ticket] Refresh failed:', err.message);
+      }
+    }
+  },
   
   addTicket: async (ticketPayload) => {
     set({ isLoading: true, error: null });
@@ -125,7 +154,7 @@ export const useTicketStore = create((set, get) => ({
     // workLogs is an array of { date, hours } entries
     const newEntries = Array.isArray(workLogs) ? workLogs.filter(r => r.date && r.hours && Number(r.hours) > 0) : [];
 
-    // Optimistic cache update
+    // Optimistic status update only (remarks come from server response)
     set((state) => ({
       tickets: state.tickets.map(t => t.id === id ? { 
         ...t, 
@@ -180,10 +209,14 @@ export const useTicketStore = create((set, get) => ({
         const response = await api.put(`/tickets/${id}`, payload, {
           headers: { 'Content-Type': 'multipart/form-data' }
         });
-        const updatedTicket = mapTicketFromApi(response.data.ticket || response.data);
-        set((state) => ({
-          tickets: state.tickets.map(t => t.id === id ? updatedTicket : t)
-        }));
+        // Use the server's authoritative response (includes updated remarks with isInternal flag)
+        const rawUpdated = response.data?.ticket || response.data;
+        if (rawUpdated) {
+          const updatedTicket = mapTicketFromApi(rawUpdated);
+          set((state) => ({
+            tickets: state.tickets.map(t => t.id === id ? updatedTicket : t)
+          }));
+        }
       } else {
         payload = { status: apiStatus, isInternal };
         if (solution && typeof solution === 'string' && solution.trim().length > 0) {
@@ -200,10 +233,13 @@ export const useTicketStore = create((set, get) => ({
           payload.workLogs = newEntries.map(r => ({ date: r.date, hours: Number(r.hours) }));
         }
         const response = await api.put(`/tickets/${id}`, payload);
-        const updatedTicket = mapTicketFromApi(response.data.ticket || response.data);
-        set((state) => ({
-          tickets: state.tickets.map(t => t.id === id ? updatedTicket : t)
-        }));
+        const rawUpdated = response.data?.ticket || response.data;
+        if (rawUpdated) {
+          const updatedTicket = mapTicketFromApi(rawUpdated);
+          set((state) => ({
+            tickets: state.tickets.map(t => t.id === id ? updatedTicket : t)
+          }));
+        }
       }
     } catch (error) {
       console.error('Failed to update ticket status', error);

@@ -268,12 +268,8 @@ export default function TicketConversation({
           </div>
         ) : (
           remarks.map((remark, index) => {
-            const isConsultantRole =
-              remark.addedBy?.role === 'consultant' ||
-              remark.addedBy?.role === 'admin' ||
-              remark.addedBy?.role === 'superadmin' ||
-              remark.addedBy?.role === 'Consultant' ||
-              remark.addedBy?.role === 'Super Admin';
+            const roleNorm = (remark.addedBy?.role || '').toLowerCase().replace(/[\s_-]+/g, '');
+            const isConsultantRole = roleNorm === 'consultant' || roleNorm === 'admin' || roleNorm === 'superadmin';
 
             const senderName = remark.addedBy?.name || 'Staff';
             const alignLeft = !isConsultantRole || remark.isInternal;
