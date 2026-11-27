@@ -16,6 +16,7 @@ import holidayRoutes from './holiday.routes.js';
 import attendanceRoutes from './attendance.routes.js';
 import systemSettingRoutes from './systemSetting.routes.js';
 import priorityRoutes from './priority.routes.js';
+import automatedReportRoutes from './automatedReport.routes.js';
 
 const router = express.Router();
 
@@ -35,5 +36,6 @@ router.use('/holidays', holidayRoutes);
 router.use('/attendance', attendanceRoutes);
 router.use('/system-settings', systemSettingRoutes);
 router.use('/priorities', priorityRoutes);
+router.use('/automated-reports', automatedReportRoutes);
 
 export default router;

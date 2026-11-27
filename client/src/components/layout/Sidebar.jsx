@@ -11,6 +11,7 @@ import {
 import { useAuthStore } from '../../store/useAuthStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
+import { useSystemSettingStore } from '../../store/useSystemSettingStore';
 import logo from '../../assets/logo.png';
 
 const Sidebar = ({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed, setIsCollapsed }) => {
@@ -23,17 +24,22 @@ const Sidebar = ({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed, setIsColl
   // Notifications are polled centrally by useNotificationPolling in MainLayout.
   // Sidebar only reads from the store — no separate fetch/interval needed here.
   const { notifications, markAsRead, downloadAttachment } = useNotificationStore();
+  const settings = useSystemSettingStore(state => state.settings);
   const [expandedNoticeId, setExpandedNoticeId] = useState(null);
   const [isBroadcastsOpen, setIsBroadcastsOpen] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
-  // Memoize navigation links — only recompute when role or isPrimaryContact changes
+  const isClientReportsVisible = settings?.reportVisibility?.clientReportsEnabled !== false;
+  const isConsultantReportsVisible = settings?.reportVisibility?.consultantReportsEnabled !== false;
+
+  // Memoize navigation links — only recompute when role, isPrimaryContact, or report visibility changes
   const links = useMemo(() => {
     const userLinks = [
       { to: '/', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
       { to: '/create-ticket', icon: <PlusCircle size={20} />, label: 'Create Ticket' },
       { to: '/my-tickets', icon: <Ticket size={20} />, label: 'My Tickets' },
+      ...(isClientReportsVisible ? [{ to: '/reports', icon: <BarChart2 size={20} />, label: 'Reports' }] : []),
       ...(user?.isPrimaryContact ? [{ to: '/my-team', icon: <Users size={20} />, label: 'My Team' }] : []),
       { to: '/reviews', icon: <Star size={20} />, label: 'Reviews' },
     ];
@@ -42,7 +48,7 @@ const Sidebar = ({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed, setIsColl
       { to: '/consultant', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
       { to: '/consultant/tickets', icon: <ClipboardList size={20} />, label: 'Assigned Tickets' },
       { to: '/create-internal-ticket', icon: <PlusCircle size={20} />, label: 'Internal Ticket' },
-      { to: '/consultant/reports', icon: <BarChart2 size={20} />, label: 'Reports' },
+      ...(isConsultantReportsVisible ? [{ to: '/consultant/reports', icon: <BarChart2 size={20} />, label: 'Reports' }] : []),
       { to: '/consultant/solutions', icon: <BookOpen size={20} />, label: 'Solutions' },
     ];
 
@@ -62,7 +68,7 @@ const Sidebar = ({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed, setIsColl
     if (role === 'Super Admin') return superAdminLinks;
     if (role === 'Consultant') return consultantLinks;
     return userLinks;
-  }, [role, user?.isPrimaryContact]);
+  }, [role, user?.isPrimaryContact, isClientReportsVisible, isConsultantReportsVisible]);
 
   // Memoize client initials — only recompute when clientName changes
   const clientInitial = useMemo(() =>

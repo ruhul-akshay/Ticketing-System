@@ -71,14 +71,32 @@ export const updatePreAssignmentRule = async (id, data) => {
   }
 
   if (name !== undefined) rule.name = name.trim();
-  if (conditionType !== undefined) rule.conditionType = conditionType;
   if (assignedTo !== undefined) rule.assignedTo = assignedTo;
   if (ccConsultants !== undefined) rule.ccConsultants = Array.isArray(ccConsultants) ? ccConsultants : [];
   if (evaluationOrder !== undefined) rule.evaluationOrder = evaluationOrder;
   if (isActive !== undefined) rule.isActive = isActive;
 
   if (conditionType !== undefined || clientUser !== undefined || client !== undefined || department !== undefined || categories !== undefined || erpIncidentType !== undefined) {
-    const type = conditionType || rule.conditionType;
+    const type = conditionType !== undefined ? conditionType : rule.conditionType;
+
+    // Validate required condition-specific fields when conditionType changes or related fields are submitted
+    if (type === 'clientUser' && !clientUser && !rule.clientUser) {
+      throw new AppError('Specific Client User is required for this condition type.', 400);
+    }
+    if (type === 'client' && !client && !rule.client) {
+      throw new AppError('Specific Client Company is required for this condition type.', 400);
+    }
+    if (type === 'department' && !department && !rule.department) {
+      throw new AppError('Specific Department is required for this condition type.', 400);
+    }
+    if (type === 'erpIncidentType') {
+      const erpVal = erpIncidentType !== undefined ? erpIncidentType : rule.erpIncidentType;
+      if (!erpVal || (Array.isArray(erpVal) && erpVal.length === 0)) {
+        throw new AppError('ERP Incident Type is required for this condition type.', 400);
+      }
+    }
+
+    if (conditionType !== undefined) rule.conditionType = conditionType;
     rule.clientUser = type === 'clientUser' ? (clientUser !== undefined ? clientUser : rule.clientUser) : null;
     rule.client = type === 'client' ? (client !== undefined ? client : rule.client) : null;
     rule.department = type === 'department' ? (department !== undefined ? department : rule.department) : null;
@@ -86,6 +104,7 @@ export const updatePreAssignmentRule = async (id, data) => {
     rule.erpIncidentType = type === 'erpIncidentType' ? (erpIncidentType !== undefined ? erpIncidentType : rule.erpIncidentType) : [];
   }
 
+  rule.updatedAt = new Date();
   await rule.save();
 
   return await PreAssignmentRule.findById(rule._id)

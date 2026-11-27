@@ -16,3 +16,4 @@ export { sendCcAddedNotificationEmail }    from './templates/ccAdded.js';
 export { sendNewMessageNotificationEmail, notifyConversationParticipants } from './templates/newMessage.js';
 export { sendWelcomeCredentialsEmail }     from './templates/welcomeCredentials.js';
 export { sendTemporaryPasswordEmail }      from './templates/temporaryPassword.js';
+export { ticketSummaryReportTemplate }     from './templates/ticketSummaryReport.js';

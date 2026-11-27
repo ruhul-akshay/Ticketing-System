@@ -15,6 +15,7 @@ const MyTeam               = lazy(() => import('../features/user/MyTeam'));
 const Reviews              = lazy(() => import('../features/user/Reviews'));
 const TrackTicket          = lazy(() => import('../features/user/TrackTicket'));
 const AttendanceDashboard  = lazy(() => import('../features/user/AttendanceDashboard'));
+const ClientReports        = lazy(() => import('../features/user/ClientReports'));
 
 const ConsultantDashboard       = lazy(() => import('../features/consultant/ConsultantDashboard'));
 const ConsultantKanbanBoard     = lazy(() => import('../features/consultant/ConsultantKanbanBoard'));
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
       { path: 'reviews',                element: <Suspense fallback={<PageLoader />}><Reviews /></Suspense> },
       { path: 'track-ticket',           element: <Suspense fallback={<PageLoader />}><TrackTicket /></Suspense> },
       { path: 'attendance',             element: <Suspense fallback={<PageLoader />}><AttendanceDashboard /></Suspense> },
+      { path: 'reports',                element: <Suspense fallback={<PageLoader />}><ClientReports /></Suspense> },
 
       // ── Consultant routes ─────────────────────────────────────────────────
       { path: 'consultant',         element: <Suspense fallback={<PageLoader />}><ConsultantDashboard /></Suspense> },

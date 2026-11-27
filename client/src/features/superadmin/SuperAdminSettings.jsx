@@ -12,6 +12,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { useAuthStore } from '../../store/useAuthStore';
 import { usePriorityStore } from '../../store/usePriorityStore';
+import ReportVisibilityControl from './ReportVisibilityControl';
 
 export default function SuperAdminSettings() {
   const { user } = useAuthStore();
@@ -480,6 +481,11 @@ export default function SuperAdminSettings() {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* ── REPORT VISIBILITY & ACCESS CONTROLS (CLIENT & CONSULTANT) ── */}
+      <div className="mt-8">
+        <ReportVisibilityControl />
       </div>
 
       {/* Ticket Priority Manager Section */}

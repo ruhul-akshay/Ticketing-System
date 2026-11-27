@@ -8,6 +8,7 @@ import app, { uploadsDir } from './app.js';
 import { connectDB, closeDB } from './config/db.js';
 import { validateEnv }        from './utils/envValidator.js';
 import { logger }             from './utils/logger.js';
+import { initReportScheduler, stopReportScheduler } from './scheduler/reportScheduler.js';
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -41,7 +42,14 @@ const startServer = async () => {
     }
 
     httpServer = app.listen(PORT, '0.0.0.0', () => {
-      logger.info(chalk.green(`🚀 Server running on http://0.0.0.0:${PORT}`));
+      const instanceId = process.env.INSTANCE || '1';
+      logger.info(chalk.green(`🚀 Server [instance=${instanceId}] running on http://0.0.0.0:${PORT}`));
+      // Run automated report scheduler only on primary instance (or single-instance mode)
+      if (instanceId === '1') {
+        initReportScheduler();
+      } else {
+        logger.info(`⏭️ [Report Scheduler] Skipped on secondary instance ${instanceId}`);
+      }
     });
 
     // Handle listen errors (e.g. port already in use)
@@ -72,6 +80,8 @@ const handleShutdown = async (signal) => {
   killTimer.unref(); // Don't let this timer keep the process alive by itself
 
   try {
+    stopReportScheduler();
+
     // 1. Stop accepting new HTTP requests
     if (httpServer) {
       await new Promise((resolve, reject) => {

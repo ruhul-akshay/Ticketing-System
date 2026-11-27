@@ -305,9 +305,9 @@ export const formatEmailSubject = ({ subject = '', systemShortName = 'ASTPL', cl
  * Send an email, automatically prepending the company short-name
  * and client short-name tags to the subject and appending any dynamic CC recipients.
  *
- * @param {{ to: string|string[], cc?: string|string[], subject: string, html: string, eventType?: string, ticket?: object, clientShortName?: string }} opts
+ * @param {{ to: string|string[], cc?: string|string[], subject: string, html: string, attachments?: Array<{ filename: string, content: Buffer|string, contentType?: string }>, eventType?: string, ticket?: object, clientShortName?: string }} opts
  */
-export const sendMail = async ({ to, cc, subject, html, eventType, ticket, clientShortName }) => {
+export const sendMail = async ({ to, cc, subject, html, attachments, eventType, ticket, clientShortName }) => {
   const ccList = [cc].flat().filter(Boolean);
 
   if (eventType) {
@@ -346,6 +346,7 @@ export const sendMail = async ({ to, cc, subject, html, eventType, ticket, clien
     cc     : dedupCcList.length > 0 ? dedupCcList : undefined,
     subject: formattedSubject,
     html,
+    attachments: Array.isArray(attachments) && attachments.length > 0 ? attachments : undefined,
   });
 };
 

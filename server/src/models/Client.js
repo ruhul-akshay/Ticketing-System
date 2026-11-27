@@ -84,6 +84,30 @@ const clientSchema = new mongoose.Schema({
       default: 0
     }
   },
+
+  // Automated Reports Configuration (Monthwise and Financial Yearwise)
+  automatedReports: {
+    monthly: {
+      enabled: {
+        type: Boolean,
+        default: true
+      },
+      recipients: [{
+        type: String,
+        trim: true
+      }]
+    },
+    yearly: {
+      enabled: {
+        type: Boolean,
+        default: true
+      },
+      recipients: [{
+        type: String,
+        trim: true
+      }]
+    }
+  },
   
   // Client Analytics
   employeeCount: {

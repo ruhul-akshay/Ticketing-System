@@ -3,13 +3,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   FileText, Download, Search, RefreshCw, ShieldAlert,
   X, Users, Building, ClipboardList, Clock, Briefcase, Award, Star, Settings, Calendar,
-  BarChart2, PieChart as PieIcon, TrendingUp, CheckCircle, AlertTriangle
+  BarChart2, PieChart as PieIcon, TrendingUp, CheckCircle, AlertTriangle, Sliders
 } from 'lucide-react';
 import api from '../../api/mockAxios';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import Badge from '../../components/ui/Badge';
 import ConsultantDashboard from '../consultant/ConsultantDashboard';
+import AutomatedClientReports from './AutomatedClientReports';
+import ReportVisibilityControl from './ReportVisibilityControl';
 import { 
   ResponsiveContainer, PieChart, Pie, Cell, 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend 
@@ -522,13 +524,13 @@ export default function SystemReports() {
       <div className="absolute bottom-1/4 left-1/4 w-96 h-96 bg-blue-500/5 rounded-full blur-[120px] pointer-events-none" />
 
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-white/5 relative z-10">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-200 dark:border-white/5 relative z-10">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
             <FileText className="text-red-500 shrink-0" size={32} />
             In-Depth Reports Center
           </h1>
-          <p className="text-sm font-semibold text-slate-400 mt-1 uppercase tracking-wider">
+          <p className="text-sm font-semibold text-slate-600 dark:text-slate-400 mt-1 uppercase tracking-wider">
             Review detailed metrics and download performance reports natively in Excel.
           </p>
         </div>
@@ -543,7 +545,7 @@ export default function SystemReports() {
           <button 
             onClick={fetchData}
             disabled={isLoading}
-            className="px-5 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-white text-xs font-black uppercase tracking-widest flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+            className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-white/5 dark:hover:bg-white/10 dark:text-white border border-slate-200 dark:border-white/10 rounded-xl text-xs font-black uppercase tracking-widest flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
           >
             <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
             {isLoading ? 'Loading...' : 'Sync Logs'}
@@ -628,7 +630,9 @@ export default function SystemReports() {
         {[
           { id: 'consultant', label: 'Consultant Report', icon: <Users size={14} /> },
           { id: 'client', label: 'Client Engagement', icon: <Building size={14} /> },
-          { id: 'overall', label: 'Overall System Roster', icon: <ClipboardList size={14} /> }
+          { id: 'overall', label: 'Overall System Roster', icon: <ClipboardList size={14} /> },
+          { id: 'automated', label: 'Automated Client Reports', icon: <Calendar size={14} /> },
+          { id: 'consultant-access', label: 'Consultant Reports (On / Off)', icon: <Sliders size={14} /> }
         ].map(tab => (
           <button
             key={tab.id}
@@ -648,7 +652,7 @@ export default function SystemReports() {
       <div className="glass-card rounded-[2rem] border border-slate-200 dark:border-white/5 overflow-hidden relative z-10">
         
         {/* Search Bar for data filtering */}
-        {activeTab !== 'overall' && (
+        {activeTab !== 'overall' && activeTab !== 'automated' && activeTab !== 'consultant-access' && (
           <div className="p-6 border-b border-slate-200 dark:border-white/5 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <h3 className="text-[13px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
               <Settings size={13} /> {activeTab === 'consultant' ? 'Detailed Consultant Roster' : 'Detailed Client Roster'}
@@ -1130,6 +1134,16 @@ export default function SystemReports() {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {/* TAB 4: AUTOMATED CLIENT REPORTS */}
+              {activeTab === 'automated' && (
+                <AutomatedClientReports />
+              )}
+
+              {/* TAB 5: CONSULTANT REPORTS (ON / OFF) */}
+              {activeTab === 'consultant-access' && (
+                <ReportVisibilityControl mode="consultant" />
               )}
             </div>
           )}

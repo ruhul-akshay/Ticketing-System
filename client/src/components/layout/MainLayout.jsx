@@ -9,11 +9,13 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useTicketStore } from '../../store/useTicketStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useNotificationPolling } from '../../hooks/useNotificationPolling';
+import { useSystemSettingStore } from '../../store/useSystemSettingStore';
 import { PageLoader } from '../../app/router';
 
 const MainLayout = () => {
   const { isAuthenticated, checkAuth, user } = useAuthStore();
   const { fetchTickets } = useTicketStore();
+  const { fetchSettings } = useSystemSettingStore();
   const { initFromUser } = useThemeStore();
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -46,12 +48,13 @@ const MainLayout = () => {
     setIsMobileMenuOpen(false);
   }, [location.pathname]);
 
-  // Load tickets on auth, then auto-refresh based on user preference
+  // Load tickets and system settings on auth, then auto-refresh based on user preference
   useEffect(() => {
     if (isAuthenticated) {
       fetchTickets();
+      fetchSettings();
     }
-  }, [isAuthenticated, fetchTickets]);
+  }, [isAuthenticated, fetchTickets, fetchSettings]);
 
   useEffect(() => {
     if (!isAuthenticated) return;

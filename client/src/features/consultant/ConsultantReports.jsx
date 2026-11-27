@@ -13,6 +13,7 @@ import {
 import api from '../../api/mockAxios';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useSystemSettingStore } from '../../store/useSystemSettingStore';
 import TicketStatusBadge from '../../components/ui/TicketStatusBadge';
 import TicketViewerModal from '../../components/ui/TicketViewerModal';
 
@@ -40,10 +41,41 @@ export default function ConsultantReports() {
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
 
+  // System Settings Visibility Configuration
+  const { settings, fetchSettings } = useSystemSettingStore();
+  const visibility = settings?.reportVisibility || {};
+
+  const isConsultantReportsEnabled = visibility.consultantReportsEnabled !== false;
+  const isTicketSummaryEnabled = visibility.consultantTicketSummaryEnabled !== false;
+  const isCustomerWiseEnabled = visibility.consultantCustomerWiseEnabled !== false;
+  const isTimesheetDetailsEnabled = visibility.consultantTimesheetDetailsEnabled !== false;
+  const isTimesheetSummaryEnabled = visibility.consultantTimesheetSummaryEnabled !== false;
+
+  const availableTabs = useMemo(() => {
+    const tabs = [];
+    if (isTicketSummaryEnabled) tabs.push('ticket-summary');
+    if (isCustomerWiseEnabled) tabs.push('customer-wise');
+    if (isTimesheetDetailsEnabled) tabs.push('timesheet-details');
+    if (isTimesheetSummaryEnabled) tabs.push('timesheet-summary');
+    return tabs;
+  }, [isTicketSummaryEnabled, isCustomerWiseEnabled, isTimesheetDetailsEnabled, isTimesheetSummaryEnabled]);
+
   // Active Report Tab: 'ticket-summary' | 'customer-wise' | 'timesheet-details' | 'timesheet-summary'
   const [activeTab, setActiveTab] = useState('ticket-summary');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Hydrate settings on mount
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
+
+  // Synchronize active tab with enabled tabs
+  useEffect(() => {
+    if (availableTabs.length > 0 && !availableTabs.includes(activeTab)) {
+      setActiveTab(availableTabs[0]);
+    }
+  }, [availableTabs, activeTab]);
 
   // Date Filter State
   const [timeframe, setTimeframe] = useState('all'); // 'all' | 'today' | 'yesterday' | 'this-week' | 'last-week' | 'this-month' | 'last-month' | 'custom-range'
@@ -212,11 +244,14 @@ export default function ConsultantReports() {
   }, [dateParams, selectedClient, selectedDepartment, selectedStatus, selectedConsultant, isSuperAdmin]);
 
   useEffect(() => {
+    if (!isConsultantReportsEnabled || availableTabs.length === 0) {
+      return;
+    }
     if (timeframe === 'custom-range' && (!customStartDate || !customEndDate)) {
       return;
     }
     fetchReports();
-  }, [fetchReports, timeframe, customStartDate, customEndDate]);
+  }, [fetchReports, timeframe, customStartDate, customEndDate, isConsultantReportsEnabled, availableTabs.length]);
 
   // Download CSV with UTF-8 BOM for Microsoft Excel compatibility
   const downloadCSV = (filename, headers, rows) => {
@@ -395,30 +430,46 @@ export default function ConsultantReports() {
         </div>
 
         {/* Global Action Bar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={fetchReports}
-            disabled={isLoading}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer disabled:opacity-50"
-            title="Refresh Report Data"
-          >
-            <RefreshCw size={14} className={isLoading ? 'animate-spin text-blue-500' : ''} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
+        {isConsultantReportsEnabled && availableTabs.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={fetchReports}
+              disabled={isLoading}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer disabled:opacity-50"
+              title="Refresh Report Data"
+            >
+              <RefreshCw size={14} className={isLoading ? 'animate-spin text-blue-500' : ''} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => handleExport(activeTab)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition-all cursor-pointer"
-          >
-            <Download size={14} />
-            <span>Export Report (Excel/CSV)</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => handleExport(activeTab)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition-all cursor-pointer"
+            >
+              <Download size={14} />
+              <span>Export Report (Excel/CSV)</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Global Filter Bar */}
+      {!isConsultantReportsEnabled || availableTabs.length === 0 ? (
+        <div className="py-20 text-center bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-white/5 p-8 max-w-lg mx-auto shadow-sm my-8">
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mx-auto mb-4">
+            <Shield size={32} />
+          </div>
+          <h2 className="text-xl font-black text-slate-900 dark:text-white">
+            Consultant Reports Restricted
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
+            Consultant report access has been temporarily deactivated or restricted by the Super Administrator. Please contact your administrator if you require access to consultant reports.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Global Filter Bar */}
       <div className="bg-white/80 dark:bg-[#111620]/80 backdrop-blur-xl border border-slate-200 dark:border-white/5 p-4 sm:p-5 rounded-2xl shadow-sm space-y-4 relative z-10">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-white/5">
           <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -552,77 +603,85 @@ export default function ConsultantReports() {
 
       {/* Main Report Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-white/10 overflow-x-auto pb-1 scrollbar-none">
-        <button
-          type="button"
-          onClick={() => { setActiveTab('ticket-summary'); setSearchTerm(''); }}
-          className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
-            activeTab === 'ticket-summary'
-              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
-          }`}
-        >
-          <FileText size={16} />
-          <span>Ticket Summary Report</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-            activeTab === 'ticket-summary' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
-          }`}>
-            {reportsData.ticketSummary?.totalTickets || 0}
-          </span>
-        </button>
+        {isTicketSummaryEnabled && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('ticket-summary'); setSearchTerm(''); }}
+            className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
+              activeTab === 'ticket-summary'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
+            }`}
+          >
+            <FileText size={16} />
+            <span>Ticket Summary Report</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
+              activeTab === 'ticket-summary' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+            }`}>
+              {reportsData.ticketSummary?.totalTickets || 0}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('customer-wise'); setSearchTerm(''); }}
-          className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
-            activeTab === 'customer-wise'
-              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
-          }`}
-        >
-          <Building2 size={16} />
-          <span>Customer Wise Ticket Report</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-            activeTab === 'customer-wise' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
-          }`}>
-            {reportsData.customerWiseReport?.length || 0}
-          </span>
-        </button>
+        {isCustomerWiseEnabled && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('customer-wise'); setSearchTerm(''); }}
+            className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
+              activeTab === 'customer-wise'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
+            }`}
+          >
+            <Building2 size={16} />
+            <span>Customer Wise Ticket Report</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
+              activeTab === 'customer-wise' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+            }`}>
+              {reportsData.customerWiseReport?.length || 0}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('timesheet-details'); setSearchTerm(''); }}
-          className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
-            activeTab === 'timesheet-details'
-              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
-          }`}
-        >
-          <Clock size={16} />
-          <span>Timesheet Report Details</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-            activeTab === 'timesheet-details' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
-          }`}>
-            {reportsData.timesheetDetails?.summary?.totalEntries || 0}
-          </span>
-        </button>
+        {isTimesheetDetailsEnabled && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('timesheet-details'); setSearchTerm(''); }}
+            className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
+              activeTab === 'timesheet-details'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
+            }`}
+          >
+            <Clock size={16} />
+            <span>Timesheet Report Details</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
+              activeTab === 'timesheet-details' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+            }`}>
+              {reportsData.timesheetDetails?.summary?.totalEntries || 0}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => { setActiveTab('timesheet-summary'); setSearchTerm(''); }}
-          className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
-            activeTab === 'timesheet-summary'
-              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
-          }`}
-        >
-          <TrendingUp size={16} />
-          <span>Timesheet Report Summary</span>
-          <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
-            activeTab === 'timesheet-summary' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
-          }`}>
-            {reportsData.timesheetSummary?.kpi?.totalHours || 0}h
-          </span>
-        </button>
+        {isTimesheetSummaryEnabled && (
+          <button
+            type="button"
+            onClick={() => { setActiveTab('timesheet-summary'); setSearchTerm(''); }}
+            className={`flex items-center gap-2.5 px-4 sm:px-5 py-3 rounded-2xl font-black text-xs sm:text-sm tracking-wide transition-all cursor-pointer shrink-0 ${
+              activeTab === 'timesheet-summary'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5'
+            }`}
+          >
+            <TrendingUp size={16} />
+            <span>Timesheet Report Summary</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ${
+              activeTab === 'timesheet-summary' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
+            }`}>
+              {reportsData.timesheetSummary?.kpi?.totalHours || 0}h
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Error Banner */}
@@ -636,7 +695,7 @@ export default function ConsultantReports() {
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* TAB 1: TICKET SUMMARY REPORT */}
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === 'ticket-summary' && (
+      {isTicketSummaryEnabled && activeTab === 'ticket-summary' && (
         <motion.div
           key="tab-1"
           initial={{ opacity: 0, y: 10 }}
@@ -904,7 +963,7 @@ export default function ConsultantReports() {
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* TAB 2: CUSTOMER WISE TICKET REPORT */}
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === 'customer-wise' && (
+      {isCustomerWiseEnabled && activeTab === 'customer-wise' && (
         <motion.div
           key="tab-2"
           initial={{ opacity: 0, y: 10 }}
@@ -1155,7 +1214,7 @@ export default function ConsultantReports() {
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* TAB 3: TIMESHEET REPORT DETAILS */}
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === 'timesheet-details' && (
+      {isTimesheetDetailsEnabled && activeTab === 'timesheet-details' && (
         <motion.div
           key="tab-3"
           initial={{ opacity: 0, y: 10 }}
@@ -1317,7 +1376,7 @@ export default function ConsultantReports() {
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* TAB 4: TIMESHEET REPORT SUMMARY */}
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      {activeTab === 'timesheet-summary' && (
+      {isTimesheetSummaryEnabled && activeTab === 'timesheet-summary' && (
         <motion.div
           key="tab-4"
           initial={{ opacity: 0, y: 10 }}
@@ -1519,6 +1578,8 @@ export default function ConsultantReports() {
             </div>
           </div>
         </motion.div>
+      )}
+        </>
       )}
 
       {/* Ticket Viewer Modal */}

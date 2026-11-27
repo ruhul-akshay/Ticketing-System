@@ -17,6 +17,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useThemeStore } from '../../../store/useThemeStore';
+import { useSystemSettingStore } from '../../../store/useSystemSettingStore';
 
 export default function NavbarProfileMenu({ onOpenProfileModal }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -25,6 +26,8 @@ export default function NavbarProfileMenu({ onOpenProfileModal }) {
 
   const { user, logout } = useAuthStore();
   const { resolvedTheme, toggleTheme } = useThemeStore();
+  const settings = useSystemSettingStore(state => state.settings);
+  const isConsultantReportsVisible = settings?.reportVisibility?.consultantReportsEnabled !== false;
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -115,7 +118,7 @@ export default function NavbarProfileMenu({ onOpenProfileModal }) {
               </button>
 
               {/* Reports for Consultant */}
-              {isConsultant && (
+              {isConsultant && isConsultantReportsVisible && (
                 <button
                   type="button"
                   onClick={() => {

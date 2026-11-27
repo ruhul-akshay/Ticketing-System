@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   GitFork, Plus, Edit2, Trash2, Sliders, CheckCircle, XCircle, 
@@ -36,6 +36,19 @@ export default function PreAssignmentRules() {
   });
 
   const [ccDropdownOpen, setCcDropdownOpen] = useState(false);
+  const ccDropdownRef = useRef(null);
+
+  // Close CC dropdown when clicking outside
+  useEffect(() => {
+    if (!ccDropdownOpen) return;
+    const handleOutsideClick = (e) => {
+      if (ccDropdownRef.current && !ccDropdownRef.current.contains(e.target)) {
+        setCcDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [ccDropdownOpen]);
 
   useEffect(() => {
     fetchRules();
@@ -139,7 +152,7 @@ export default function PreAssignmentRules() {
       client: formData.conditionType === 'client' ? formData.client : null,
       department: formData.conditionType === 'department' ? formData.department : null,
       categories: formData.conditionType === 'department' ? formData.categories : [],
-      erpIncidentType: formData.conditionType === 'erpIncidentType' ? formData.erpIncidentType : null
+      erpIncidentType: formData.conditionType === 'erpIncidentType' ? formData.erpIncidentType : []
     };
 
     let result;
@@ -152,6 +165,7 @@ export default function PreAssignmentRules() {
     if (result.success) {
       setModalMode(null);
       setSelectedRule(null);
+      setCcDropdownOpen(false);
     } else {
       alert(result.message || 'Operation failed.');
     }
@@ -181,9 +195,12 @@ export default function PreAssignmentRules() {
           </span>
         );
       case 'erpIncidentType':
+        const erpStr = Array.isArray(rule.erpIncidentType) && rule.erpIncidentType.length > 0
+          ? rule.erpIncidentType.join(', ')
+          : (rule.erpIncidentType || 'Unknown Type');
         return (
           <span className="flex items-center gap-1.5 text-orange-400 font-medium">
-            <Sliders size={14} /> ERP Incident: {rule.erpIncidentType || 'Unknown Type'}
+            <Sliders size={14} /> ERP Incident: {erpStr}
           </span>
         );
       default:
@@ -354,7 +371,7 @@ export default function PreAssignmentRules() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setModalMode(null)}
+              onClick={() => { setModalMode(null); setCcDropdownOpen(false); }}
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             />
 
@@ -377,15 +394,14 @@ export default function PreAssignmentRules() {
                   <p className="text-slate-400 text-[10px] mt-0.5">Design automated pre-assignment rules based on matching metadata.</p>
                 </div>
                 <button 
-                  onClick={() => setModalMode(null)}
+                  onClick={() => { setModalMode(null); setCcDropdownOpen(false); }}
                   className="text-slate-400 hover:text-white transition-colors text-xs font-bold"
                 >
-                  ✕ Close
-                </button>
+                  ✕ Close</button>
               </div>
 
               {/* Form */}
-              <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
+              <form id="routing-rule-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar">
                 {/* Rule Name */}
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Rule Name</label>
@@ -404,7 +420,7 @@ export default function PreAssignmentRules() {
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Routing Criteria Type</label>
                   <select
                     value={formData.conditionType}
-                    onChange={(e) => setFormData(prev => ({ ...prev, conditionType: e.target.value, clientUser: '', client: '', department: '', categories: [], erpIncidentType: '' }))}
+                    onChange={(e) => setFormData(prev => ({ ...prev, conditionType: e.target.value, clientUser: '', client: '', department: '', categories: [], erpIncidentType: [] }))}
                     className="bg-[#171c2e] border border-white/5 rounded-xl px-4 py-3 text-[13px] text-white focus:outline-none focus:border-blue-500/50 w-full cursor-pointer transition-all"
                   >
                     <option value="clientUser">Specific Ticket Creator (Client User)</option>
@@ -555,7 +571,7 @@ export default function PreAssignmentRules() {
                 </div>
 
                 {/* CC Consultants list */}
-                <div className="flex flex-col gap-1.5 relative">
+                <div className="flex flex-col gap-1.5 relative" ref={ccDropdownRef}>
                   <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">CC Recipients (Consultants)</label>
                   
                   <div 
@@ -629,14 +645,14 @@ export default function PreAssignmentRules() {
               <div className="p-6 border-t border-white/5 shrink-0 flex gap-3.5 justify-end bg-white/[0.01]">
                 <button
                   type="button"
-                  onClick={() => setModalMode(null)}
+                  onClick={() => { setModalMode(null); setCcDropdownOpen(false); }}
                   className="px-5 py-3 rounded-xl border border-white/10 hover:bg-white/5 text-[11px] font-black uppercase tracking-widest transition-all cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
-                  type="button"
-                  onClick={handleSubmit}
+                  type="submit"
+                  form="routing-rule-form"
                   className="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-[11px] font-black uppercase tracking-widest shadow-lg shadow-blue-500/10 transition-all transform active:scale-95 cursor-pointer"
                 >
                   {modalMode === 'create' ? 'Create Rule' : 'Save Changes'}

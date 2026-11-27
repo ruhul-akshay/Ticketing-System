@@ -1,9 +1,27 @@
 import { create } from 'zustand';
 import api from '../api/mockAxios';
 
+export const DEFAULT_REPORT_VISIBILITY = {
+  // Client Portal Controls
+  clientReportsEnabled: true,
+  clientReportMonthlyEnabled: true,
+  clientReportYearlyEnabled: true,
+  clientReportQuickEnabled: true,
+  clientReportCustomEnabled: true,
+  clientReportHistoryEnabled: true,
+
+  // Consultant Portal Controls
+  consultantReportsEnabled: true,
+  consultantTicketSummaryEnabled: true,
+  consultantCustomerWiseEnabled: true,
+  consultantTimesheetDetailsEnabled: true,
+  consultantTimesheetSummaryEnabled: true
+};
+
 export const useSystemSettingStore = create((set, get) => ({
   settings: {
-    showBillingToConsultants: false
+    showBillingToConsultants: false,
+    reportVisibility: { ...DEFAULT_REPORT_VISIBILITY }
   },
   isLoading: false,
   error: null,
@@ -13,8 +31,16 @@ export const useSystemSettingStore = create((set, get) => ({
     try {
       const response = await api.get('/system-settings');
       if (response.data && response.data.success) {
+        const fetched = response.data.settings || {};
+        const mergedVisibility = {
+          ...DEFAULT_REPORT_VISIBILITY,
+          ...(fetched.reportVisibility || {})
+        };
         set({ 
-          settings: response.data.settings || { showBillingToConsultants: false }, 
+          settings: {
+            ...fetched,
+            reportVisibility: mergedVisibility
+          }, 
           isLoading: false 
         });
       } else {
@@ -47,5 +73,11 @@ export const useSystemSettingStore = create((set, get) => ({
       set({ error: msg, isLoading: false });
       return { success: false, message: msg };
     }
+  },
+
+  updateReportVisibility: async (patch) => {
+    const current = get().settings?.reportVisibility || DEFAULT_REPORT_VISIBILITY;
+    const merged = { ...current, ...patch };
+    return await get().updateSetting('reportVisibility', merged);
   }
 }));

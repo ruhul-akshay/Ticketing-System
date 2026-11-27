@@ -9,6 +9,7 @@ import mongoSanitize  from 'express-mongo-sanitize';
 import hpp            from 'hpp';
 import path           from 'path';
 import { fileURLToPath } from 'url';
+import mongoose       from 'mongoose';
 
 import router               from './routes/index.js';
 import { requestId }        from './middleware/requestId.js';
@@ -79,7 +80,11 @@ app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,   // 15 minutes
     max:      300,
-    skip:     (req) => req.method === 'OPTIONS',
+    skip:     (req) =>
+      req.method === 'OPTIONS' ||
+      req.path === '/api/health' ||
+      req.path === '/ping' ||
+      req.path === '/',
     standardHeaders: true,
     legacyHeaders:   false,
   })
@@ -102,9 +107,21 @@ app.use('/uploads', express.static(uploadsDir));
 // ── Health / Utility Endpoints ────────────────────────────────────────────────
 app.get('/', (_req, res) => res.status(200).send('OK'));
 app.get('/ping', (_req, res) => res.send('pong'));
-app.get('/api/health', (_req, res) =>
-  res.json({ status: 'ok', time: new Date().toISOString() })
-);
+app.get('/api/health', (_req, res) => {
+  const dbState = mongoose.connection.readyState; // 1 = connected
+  const isHealthy = dbState === 1;
+  const payload = {
+    status: isHealthy ? 'ok' : 'degraded',
+    instance: process.env.INSTANCE || '1',
+    port: Number(process.env.PORT) || 5000,
+    pid: process.pid,
+    uptime: Math.floor(process.uptime()),
+    database: dbState === 1 ? 'connected' : dbState === 2 ? 'connecting' : 'disconnected',
+    memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+    time: new Date().toISOString(),
+  };
+  return res.status(isHealthy ? 200 : 503).json(payload);
+});
 
 // ── Application Routes ────────────────────────────────────────────────────────
 app.use('/api', router);

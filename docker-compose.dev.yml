@@ -1,0 +1,46 @@
+# =============================================================================
+#  Docker Compose — Development Stack (single Node instance + live reload)
+#  Usage:  docker compose -f docker-compose.dev.yml up
+# =============================================================================
+
+services:
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: ticketing_nginx_dev
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/templates/local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./client/dist:/usr/share/nginx/html:ro
+      - ./nginx/logs:/var/log/nginx
+    depends_on:
+      - node_dev
+    networks:
+      - ticketing_dev_net
+
+  node_dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: ticketing_node_dev
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      PORT: 5001
+      NODE_ENV: development
+    expose:
+      - "5001"
+    volumes:
+      - ./server:/app/server:delegated
+      - /app/server/node_modules
+    networks:
+      - ticketing_dev_net
+
+networks:
+  ticketing_dev_net:
+    driver: bridge
