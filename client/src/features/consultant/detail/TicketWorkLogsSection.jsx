@@ -246,11 +246,12 @@ export default function TicketWorkLogsSection({
 
               const logUserId = String(log.addedBy?._id || log.addedBy?.id || log.addedBy || '');
               const currentUserId = String(currentUser?._id || currentUser?.id || '');
+              const currentRoleLower = (currentUser?.role || '').toLowerCase().replace(/\s+/g, '');
               const isOwnLog =
                 (currentUserId && logUserId && currentUserId === logUserId) ||
                 (currentUser?.name && consultant.name === currentUser.name) ||
-                currentUser?.role === 'superadmin' ||
-                currentUser?.role === 'admin';
+                currentRoleLower === 'superadmin' ||
+                currentRoleLower === 'admin';
 
               if (isEditing) {
                 return (

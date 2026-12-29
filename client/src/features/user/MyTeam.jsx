@@ -14,10 +14,8 @@ export default function MyTeam() {
   const { user: currentUser } = useAuthStore();
   const { tickets, fetchTickets } = useTicketStore();
   
-  if (currentUser?.role === 'Client User' && !currentUser?.isPrimaryContact) {
-    return <Navigate to="/" replace />;
-  }
-  
+  const isUnauthorizedClientUser = currentUser?.role === 'Client User' && !currentUser?.isPrimaryContact;
+
   const [searchParams] = useSearchParams();
   const initStatus = searchParams.get('status') || 'all';
 
@@ -31,9 +29,26 @@ export default function MyTeam() {
   const [selectedTicket, setSelectedTicket] = useState(null);
 
   useEffect(() => {
-    fetchClientUsers();
-    fetchTickets();
-  }, [fetchClientUsers, fetchTickets]);
+    if (!isUnauthorizedClientUser) {
+      fetchClientUsers();
+      fetchTickets();
+    }
+  }, [fetchClientUsers, fetchTickets, isUnauthorizedClientUser]);
+
+  const memberTickets = React.useMemo(() => {
+    if (!viewingTicketsMember) return [];
+    const memberId = viewingTicketsMember._id || viewingTicketsMember.id;
+    return tickets.filter(t => 
+      t.creatorId === memberId || 
+      t.createdBy?._id === memberId || 
+      t.createdBy === memberId ||
+      t.user === viewingTicketsMember.name
+    );
+  }, [tickets, viewingTicketsMember]);
+
+  if (isUnauthorizedClientUser) {
+    return <Navigate to="/" replace />;
+  }
 
   const filteredUsers = clientUsers.filter(user => {
     const term = search.toLowerCase();
@@ -116,17 +131,6 @@ export default function MyTeam() {
         return 'gray';
     }
   };
-
-  const memberTickets = React.useMemo(() => {
-    if (!viewingTicketsMember) return [];
-    const memberId = viewingTicketsMember._id || viewingTicketsMember.id;
-    return tickets.filter(t => 
-      t.creatorId === memberId || 
-      t.createdBy?._id === memberId || 
-      t.createdBy === memberId ||
-      t.user === viewingTicketsMember.name
-    );
-  }, [tickets, viewingTicketsMember]);
 
   const currentUserId = currentUser?._id || currentUser?.id;
 

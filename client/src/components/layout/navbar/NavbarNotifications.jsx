@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bell, Paperclip, Check, Ticket } from 'lucide-react';
 import { formatRelativeTime } from '../../../utils/formatters';
+import { useTicketStore } from '../../../store/useTicketStore';
 
 export default function NavbarNotifications({
   notifications = [],

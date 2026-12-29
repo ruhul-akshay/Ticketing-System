@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, Settings, Activity, Tag, Lock, Send, MessageSquare, Wrench } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import api from '../../api/mockAxios';
+import api, { API_BASE_URL } from '../../api/mockAxios';
+import { extractDocxText } from '../../utils/docxPreview';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useTicketStore, mapTicketFromApi } from '../../store/useTicketStore';
 import { useConsultantStore } from '../../store/useConsultantStore';
@@ -152,9 +153,7 @@ export default function ConsultantTicketDetailPanel({
     e?.preventDefault?.();
     try {
       const token = sessionStorage.getItem('token');
-      const baseUrl =
-        import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${ticketId}/attachment/${attachmentId}`, {
+      const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/attachment/${attachmentId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!response.ok) throw new Error('Download failed');
@@ -184,44 +183,62 @@ export default function ConsultantTicketDetailPanel({
     const isExcel = ['xlsx', 'xls'].includes(ext);
     const isCsv = ext === 'csv';
     const isText = ['txt', 'log', 'json', 'md'].includes(ext);
+    const isDocx = ext === 'docx';
 
-    if (isImage || isPdf || isExcel || isCsv || isText) {
+    if (isImage || isPdf || isExcel || isCsv || isText || isDocx) {
       try {
         const token = sessionStorage.getItem('token');
-        const baseUrl =
-          import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-        const response = await fetch(`${baseUrl}/tickets/${ticketId}/view/${attachmentId}`, {
+        const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/view/${attachmentId}`, {
           headers: { Authorization: `Bearer ${token}` }
         });
 
         if (!response.ok) throw new Error('Failed to load inline preview.');
 
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const mimeType = blob.type || (isPdf ? 'application/pdf' : isImage ? `image/${ext === 'jpg' ? 'jpeg' : ext}` : 'application/octet-stream');
+
         if (isExcel) {
-          const arrayBuffer = await response.arrayBuffer();
+          const arrayBuffer = await blob.arrayBuffer();
           const workbook = XLSX.read(arrayBuffer, { type: 'array' });
           const firstSheet = workbook.SheetNames[0];
           const worksheet = workbook.Sheets[firstSheet];
           const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
           setPreviewFile({
-            name: filename,
-            type: 'excel',
+            url: objectUrl,
+            filename,
+            mimeType,
             excelData: jsonData,
             sheetNames: workbook.SheetNames
           });
+        } else if (isDocx) {
+          const arrayBuffer = await blob.arrayBuffer();
+          const textContent = await extractDocxText(arrayBuffer);
+          if (textContent) {
+            setPreviewFile({
+              url: objectUrl,
+              filename,
+              mimeType,
+              textContent
+            });
+          } else {
+            URL.revokeObjectURL(objectUrl);
+            // Fallback to download if extraction fails
+            handleDownloadAttachment(e, ticketId, attachmentId, filename);
+          }
         } else if (isCsv || isText) {
-          const textData = await response.text();
+          const textData = await blob.text();
           setPreviewFile({
-            name: filename,
-            type: isCsv ? 'csv' : 'text',
+            url: objectUrl,
+            filename,
+            mimeType: isCsv ? 'text/csv' : (blob.type || 'text/plain'),
             textContent: textData
           });
         } else {
-          const blob = await response.blob();
-          const objectUrl = URL.createObjectURL(blob);
           setPreviewFile({
-            name: filename,
-            type: isImage ? 'image' : 'pdf',
-            url: objectUrl
+            url: objectUrl,
+            filename,
+            mimeType: isPdf ? 'application/pdf' : mimeType
           });
         }
       } catch (err) {
@@ -246,9 +263,7 @@ export default function ConsultantTicketDetailPanel({
       remarkFiles.forEach((file) => formData.append('remarkAttachments', file));
 
       const token = sessionStorage.getItem('token');
-      const baseUrl =
-        import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${rawTicketId}`, {
+      const response = await fetch(`${API_BASE_URL}/tickets/${rawTicketId}`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}` },
         body: formData
@@ -402,9 +417,7 @@ export default function ConsultantTicketDetailPanel({
       remarkFiles.forEach((file) => formData.append('remarkAttachments', file));
 
       const token = sessionStorage.getItem('token');
-      const baseUrl =
-        import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${rawTicketId}`, {
+      const response = await fetch(`${API_BASE_URL}/tickets/${rawTicketId}`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${token}` },
         body: formData
@@ -416,7 +429,7 @@ export default function ConsultantTicketDetailPanel({
       }
 
       onUpdateStatus?.(ticket.id, status);
-      await fetchTickets();
+      await fetchTickets({ force: true });
       onClose();
     } catch (err) {
       alert(err.message || 'Error updating ticket');

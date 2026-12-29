@@ -91,6 +91,52 @@ export default function HolidayMaster() {
     }
   }, [weekendConfig]);
 
+  // Filter Corporate Holidays (Non-weekend) — declared before early return for Rules of Hooks
+  const filteredCorporateHolidays = useMemo(() => {
+    return holidays.filter(h => {
+      const isWeekend = h.type === 'weekend' || h.type === 'half-weekend';
+      if (isWeekend) return false;
+      return (
+        h.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        h.type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        h.description?.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+    });
+  }, [holidays, searchTerm]);
+
+  // Filter Weekend Roster
+  const filteredWeekendHolidays = useMemo(() => {
+    return holidays.filter(h => {
+      const isWeekend = h.type === 'weekend' || h.type === 'half-weekend';
+      if (!isWeekend) return false;
+      return (
+        h.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        h.type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        h.description?.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+    });
+  }, [holidays, searchTerm]);
+
+  // Holiday Stats calculator
+  const holidayStats = useMemo(() => {
+    const total = holidays.length;
+    const full = holidays.filter(h => h.type === 'full').length;
+    const half = holidays.filter(h => h.type === 'half').length;
+    const weekend = holidays.filter(h => h.type === 'weekend' || h.type === 'half-weekend').length;
+    return { total, full, half, weekend };
+  }, [holidays]);
+
+  const holidayByDateMap = useMemo(() => {
+    const map = new Map();
+    holidays.forEach(h => {
+      const d = new Date(h.date);
+      if (Number.isNaN(d.getTime())) return;
+      const dateStr = d.toISOString().split('T')[0];
+      map.set(dateStr, h);
+    });
+    return map;
+  }, [holidays]);
+
   if (!isAuthorized) {
     return (
       <div className="w-full relative font-sans min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
@@ -238,41 +284,6 @@ export default function HolidayMaster() {
     }
   };
 
-  // Filter Corporate Holidays (Non-weekend)
-  const filteredCorporateHolidays = useMemo(() => {
-    return holidays.filter(h => {
-      const isWeekend = h.type === 'weekend' || h.type === 'half-weekend';
-      if (isWeekend) return false;
-      return (
-        h.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        h.type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        h.description?.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    });
-  }, [holidays, searchTerm]);
-
-  // Filter Weekend Roster
-  const filteredWeekendHolidays = useMemo(() => {
-    return holidays.filter(h => {
-      const isWeekend = h.type === 'weekend' || h.type === 'half-weekend';
-      if (!isWeekend) return false;
-      return (
-        h.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        h.type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        h.description?.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    });
-  }, [holidays, searchTerm]);
-
-  // Holiday Stats calculator
-  const holidayStats = useMemo(() => {
-    const total = holidays.length;
-    const full = holidays.filter(h => h.type === 'full').length;
-    const half = holidays.filter(h => h.type === 'half').length;
-    const weekend = holidays.filter(h => h.type === 'weekend' || h.type === 'half-weekend').length;
-    return { total, full, half, weekend };
-  }, [holidays]);
-
   // Calendar Helpers
   const getCalendarDays = () => {
     const year = calendarDate.getFullYear();
@@ -305,16 +316,6 @@ export default function HolidayMaster() {
 
     return days;
   };
-
-  const holidayByDateMap = useMemo(() => {
-    const map = new Map();
-    holidays.forEach(h => {
-      const d = new Date(h.date);
-      const dateStr = d.toISOString().split('T')[0];
-      map.set(dateStr, h);
-    });
-    return map;
-  }, [holidays]);
 
   // FY list helper
   const financialYears = ['2024-25', '2025-26', '2026-27', '2027-28', '2028-29'];

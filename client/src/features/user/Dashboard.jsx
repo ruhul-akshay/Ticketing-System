@@ -51,26 +51,26 @@ export default function Dashboard() {
   const { user } = useAuthStore();
   const { resolvedTheme } = useThemeStore();
   const isDark = resolvedTheme === 'dark';
-  
-  if (user?.role === 'Super Admin' || user?.role === 'superadmin') {
-    return <SuperAdminDashboard />;
-  }
+  const isSuperAdmin = user?.role === 'Super Admin' || user?.role === 'superadmin';
+  const isConsultant = user?.role === 'Consultant' || user?.role === 'consultant';
 
-  if (user?.role === 'Consultant' || user?.role === 'consultant') {
-    return <Navigate to="/consultant" replace />;
-  }
-  
   const { notifications, fetchNotifications, markAsRead, downloadAttachment } = useNotificationStore();
 
   useEffect(() => {
-    fetchNotifications();
-  }, [fetchNotifications]);
+    if (!isSuperAdmin && !isConsultant) {
+      fetchNotifications().catch(() => {});
+    }
+  }, [fetchNotifications, isSuperAdmin, isConsultant]);
 
   const [clientData, setClientData] = React.useState(null);
   const [clientLoading, setClientLoading] = React.useState(true);
   const [clientError, setClientError] = React.useState(null);
 
   React.useEffect(() => {
+    if (isSuperAdmin || isConsultant) {
+      setClientLoading(false);
+      return;
+    }
     if (user?.role === 'User' || user?.role === 'Client User' || user?.role === 'Consultant') {
       api.get('/clients/my-client')
         .then(res => {
@@ -84,7 +84,7 @@ export default function Dashboard() {
     } else {
       setClientLoading(false);
     }
-  }, [user]);
+  }, [user, isSuperAdmin, isConsultant]);
   
   const dashboardTickets = React.useMemo(() => {
     const isClient = user?.role === 'User' || user?.role === 'Client User' || user?.role?.toLowerCase() === 'clientuser';
@@ -146,7 +146,9 @@ export default function Dashboard() {
     }
 
     dashboardTickets.forEach(t => {
-      const tDate = new Date(t.createdAt).toISOString().split('T')[0];
+      const created = new Date(t.createdAt);
+      if (Number.isNaN(created.getTime())) return;
+      const tDate = created.toISOString().split('T')[0];
       const day = last7Days.find(d => d.fullDate === tDate);
       if (day) day.tickets++;
     });
@@ -159,36 +161,45 @@ export default function Dashboard() {
     const acts = [];
     dashboardTickets.forEach(t => {
       // Creation event
-      acts.push({
-        title: 'Ticket Created',
-        desc: t.title,
-        time: formatRelativeTime(t.createdAt),
-        rawTime: new Date(t.createdAt),
-        icon: <Ticket size={16} className="text-purple-400" />
-      });
+      const createdDate = new Date(t.createdAt);
+      if (!Number.isNaN(createdDate.getTime())) {
+        acts.push({
+          title: 'Ticket Created',
+          desc: t.title,
+          time: formatRelativeTime(t.createdAt),
+          rawTime: createdDate,
+          icon: <Ticket size={16} className="text-purple-400" />
+        });
+      }
 
       // Resolution event
       if (t.status === 'Resolved' && t.updatedAt) {
-        acts.push({
-          title: 'Ticket Resolved',
-          desc: t.title,
-          time: formatRelativeTime(t.updatedAt),
-          rawTime: new Date(t.updatedAt),
-          icon: <CheckCircle size={16} className="text-emerald-400" />
-        });
+        const updatedDate = new Date(t.updatedAt);
+        if (!Number.isNaN(updatedDate.getTime())) {
+          acts.push({
+            title: 'Ticket Resolved',
+            desc: t.title,
+            time: formatRelativeTime(t.updatedAt),
+            rawTime: updatedDate,
+            icon: <CheckCircle size={16} className="text-emerald-400" />
+          });
+        }
       }
 
       // Latest comment event (filter out internal notes for client dashboard)
       const visibleRemarks = (t.original?.remarks || []).filter(r => !r.isInternal);
       const latestRemark = visibleRemarks[visibleRemarks.length - 1];
       if (latestRemark) {
-        acts.push({
-          title: 'New Response',
-          desc: latestRemark.text || latestRemark.comment,
-          time: formatRelativeTime(latestRemark.addedAt || latestRemark.createdAt),
-          rawTime: new Date(latestRemark.addedAt || latestRemark.createdAt),
-          icon: <Clock size={16} className="text-blue-400" />
-        });
+        const remarkDate = new Date(latestRemark.addedAt || latestRemark.createdAt);
+        if (!Number.isNaN(remarkDate.getTime())) {
+          acts.push({
+            title: 'New Response',
+            desc: latestRemark.text || latestRemark.comment,
+            time: formatRelativeTime(latestRemark.addedAt || latestRemark.createdAt),
+            rawTime: remarkDate,
+            icon: <Clock size={16} className="text-blue-400" />
+          });
+        }
       }
     });
 
@@ -196,6 +207,14 @@ export default function Dashboard() {
       .sort((a, b) => b.rawTime - a.rawTime)
       .slice(0, 5);
   }, [dashboardTickets]);
+
+  if (isSuperAdmin) {
+    return <SuperAdminDashboard />;
+  }
+
+  if (isConsultant) {
+    return <Navigate to="/consultant" replace />;
+  }
 
   return (
     <div className="w-full">

@@ -3,7 +3,8 @@ import { extractPastedImages } from '../../features/consultant/detail/TicketConv
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { X, Clock, AlertCircle, Building2, Tag, CheckCircle, Download, File, Star, Send, MessageSquare, UploadCloud, Radio, Shield, User, Settings, Trash2, ChevronDown, Eye, Lock, ExternalLink, Bot, UserCheck, ArrowRight, Calendar, Activity, Pencil } from 'lucide-react';
-import api from '../../api/mockAxios';
+import api, { API_BASE_URL } from '../../api/mockAxios';
+import { extractDocxText } from '../../utils/docxPreview';
 import { useTicketStore } from '../../store/useTicketStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useConsultantStore } from '../../store/useConsultantStore';
@@ -537,8 +538,7 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
     e.preventDefault();
     try {
       const token = sessionStorage.getItem('token');
-      const baseUrl = import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${ticketId}/attachment/${attachmentId}`, {
+      const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/attachment/${attachmentId}`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
@@ -566,8 +566,7 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
     e.stopPropagation(); e.preventDefault();
     try {
       const token = sessionStorage.getItem('token');
-      const baseUrl = import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${ticketId}/view/${attachmentId}`, { headers: { 'Authorization': `Bearer ${token}` } });
+      const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/view/${attachmentId}`, { headers: { 'Authorization': `Bearer ${token}` } });
       if (!response.ok) throw new Error('Failed to load file preview');
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
@@ -580,6 +579,8 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
                       mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' || 
                       mimeType === 'application/vnd.ms-excel';
       const isCSV = fileLower.endsWith('.csv') || mimeType === 'text/csv';
+      const isDocx = fileLower.endsWith('.docx') || 
+                     mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
       
       if (isExcel) {
         const arrayBuffer = await blob.arrayBuffer();
@@ -587,6 +588,9 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
         const firstSheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[firstSheetName];
         excelData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+      } else if (isDocx) {
+        const arrayBuffer = await blob.arrayBuffer();
+        textContent = await extractDocxText(arrayBuffer);
       } else if (isCSV || mimeType?.startsWith('text/') || fileLower.endsWith('.json') || fileLower.endsWith('.txt')) {
         textContent = await blob.text();
       }
@@ -829,24 +833,25 @@ ${(ticket.assignmentHistory || []).map((history, idx) => {
                     </div>
 
                     {/* Itemized Work Logs History */}
-                    {(ticket.workLogs || ticket.original?.workLogs)?.length > 0 && (
+                    {(ticket.workLogs || ticket.original?.workLogs || []).length > 0 && (
                       <div className="pt-2 border-t border-slate-200 dark:border-white/5">
                         <span className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest block mb-2">
-                          Itemized Work Log History ({(ticket.workLogs || ticket.original?.workLogs).length} entries)
+                          Itemized Work Log History ({(ticket.workLogs || ticket.original?.workLogs || []).length} entries)
                         </span>
                         <div className="space-y-1.5 max-h-44 overflow-y-auto custom-scrollbar pr-1">
-                          {(ticket.workLogs || ticket.original?.workLogs).map((log, lIdx) => {
+                          {(ticket.workLogs || ticket.original?.workLogs || []).map((log, lIdx) => {
                             const info = resolveConsultantInfo(log.addedBy, ticket, consultants, user);
                             const logKey = log._id || log.id || lIdx;
                             const isEditing = editingModalLogId === logKey;
 
                             const logUserId = String(log.addedBy?._id || log.addedBy?.id || log.addedBy || '');
                             const currentUserId = String(user?._id || user?.id || '');
+                            const currentRoleLower = (user?.role || '').toLowerCase().replace(/\s+/g, '');
                             const isOwnLog =
                               (currentUserId && logUserId && currentUserId === logUserId) ||
                               (user?.name && info.name === user.name) ||
-                              user?.role === 'superadmin' ||
-                              user?.role === 'admin';
+                              currentRoleLower === 'superadmin' ||
+                              currentRoleLower === 'admin';
 
                             if (isEditing) {
                               return (

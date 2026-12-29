@@ -41,6 +41,20 @@ export default function SuperAdminSettings() {
 
   const [companyShortNameInput, setCompanyShortNameInput] = useState(settings?.companyShortName || 'ASTPL');
 
+  // Form State (declared before any early return to satisfy Rules of Hooks)
+  const [formData, setFormData] = useState({
+    email: '',
+    client_created: false,
+    client_user_created: false,
+    ticket_created: false,
+    ticket_status_updated: false,
+    ticket_assigned: false,
+    ticket_closed: false,
+    password_reset: false,
+    new_message: false,
+    isActive: true
+  });
+
   const isSuperAdmin = user?.role === 'Super Admin' || user?.role === 'superadmin';
 
   useEffect(() => {
@@ -57,6 +71,14 @@ export default function SuperAdminSettings() {
     }
   }, [settings?.companyShortName]);
 
+  // Filter Configs
+  const filteredConfigs = useMemo(() => {
+    if (!configs) return [];
+    return configs.filter(cfg =>
+      cfg.email?.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  }, [configs, searchTerm]);
+
   if (!isSuperAdmin) {
     return (
       <div className="w-full relative font-sans min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
@@ -70,24 +92,6 @@ export default function SuperAdminSettings() {
       </div>
     );
   }
-
-  // Form State
-  const [formData, setFormData] = useState({
-    email: '',
-    client_created: false,
-    client_user_created: false,
-    ticket_created: false,
-    ticket_status_updated: false,
-    ticket_assigned: false,
-    ticket_closed: false,
-    password_reset: false,
-    new_message: false,
-    isActive: true
-  });
-
-  useEffect(() => {
-    fetchConfigs();
-  }, [fetchConfigs]);
 
   const handleOpenCreate = () => {
     setFormData({
@@ -234,14 +238,6 @@ export default function SuperAdminSettings() {
       setIsSubmitting(false);
     }
   };
-
-  // Filter Configs
-  const filteredConfigs = useMemo(() => {
-    if (!configs) return [];
-    return configs.filter(cfg => 
-      cfg.email?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-  }, [configs, searchTerm]);
 
   // Event list configuration helper
   const eventTypes = [

@@ -154,6 +154,9 @@ export const useTicketStore = create((set, get) => ({
     // workLogs is an array of { date, hours } entries
     const newEntries = Array.isArray(workLogs) ? workLogs.filter(r => r.date && r.hours && Number(r.hours) > 0) : [];
 
+    // Snapshot for rollback if API request fails
+    const previousTickets = get().tickets;
+
     // Optimistic status update only (remarks come from server response)
     set((state) => ({
       tickets: state.tickets.map(t => t.id === id ? { 
@@ -243,6 +246,8 @@ export const useTicketStore = create((set, get) => ({
       }
     } catch (error) {
       console.error('Failed to update ticket status', error);
+      // Roll back optimistic update on failure
+      set({ tickets: previousTickets });
       throw error;
     }
   },
@@ -291,10 +296,13 @@ export const useTicketStore = create((set, get) => ({
   markTicketAsOpened: async (id) => {
     try {
       const response = await api.patch(`/tickets/${id}/open`);
-      const updatedTicket = mapTicketFromApi(response.data.ticket || response.data);
-      set((state) => ({
-        tickets: state.tickets.map(t => t.id === id ? updatedTicket : t)
-      }));
+      const rawUpdated = response.data?.ticket || response.data;
+      if (rawUpdated) {
+        const updatedTicket = mapTicketFromApi(rawUpdated);
+        set((state) => ({
+          tickets: state.tickets.map(t => t.id === id ? updatedTicket : t)
+        }));
+      }
       return true;
     } catch (error) {
       console.error('Failed to mark ticket as opened:', error);

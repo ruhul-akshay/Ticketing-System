@@ -14,6 +14,7 @@ import {
   ClipboardPaste
 } from 'lucide-react';
 import { formatDateTime, formatFileSize } from '../../../utils/formatters';
+import { API_BASE_URL } from '../../../api/mockAxios';
 
 /**
  * Extract image files from a native ClipboardEvent.
@@ -349,10 +350,7 @@ export default function TicketConversation({
                             file.contentType?.startsWith('image/');
 
                           const token = sessionStorage.getItem('token');
-                          const baseUrl =
-                            import.meta.env.VITE_API_URL ||
-                            'https://ticketing-backend-61yr.onrender.com/api';
-                          const inlineImageUrl = `${baseUrl}/tickets/${rawTicketId}/view/${file._id}?token=${token}`;
+                          const inlineImageUrl = `${API_BASE_URL}/tickets/${rawTicketId}/view/${file._id}?token=${encodeURIComponent(token || '')}`;
 
                           return isImage ? (
                             <div

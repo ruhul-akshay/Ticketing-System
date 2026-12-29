@@ -74,7 +74,8 @@ export default function CreateTicket() {
         console.error('Failed to fetch client details', err);
       }
     };
-    if (user?.role === 'clientuser') {
+    const normalizedRole = (user?.role || '').toLowerCase().replace(/\s+/g, '');
+    if (normalizedRole === 'clientuser' || normalizedRole === 'user') {
       fetchClient();
     }
   }, [user]);
@@ -83,7 +84,8 @@ export default function CreateTicket() {
     if (departments.length > 0 && !department) {
       setDepartment(departments[0]._id);
       if (departments[0].categories?.length > 0) {
-        setCategory(departments[0].categories[0]);
+        const firstCat = departments[0].categories[0];
+        setCategory(typeof firstCat === 'string' ? firstCat : (firstCat.name || firstCat._id || String(firstCat)));
       }
     }
   }, [departments, department]);

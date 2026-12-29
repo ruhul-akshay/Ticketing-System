@@ -10,6 +10,7 @@ import {
   ClipboardPaste
 } from 'lucide-react';
 import { formatFileSize } from '../../../utils/formatters';
+import { API_BASE_URL } from '../../../api/mockAxios';
 import { extractPastedImages } from './TicketConversation';
 
 // Helper component for local solution attachment preview
@@ -266,8 +267,7 @@ export default function TicketResolutionSection({
                     ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext) ||
                     file.mimeType?.startsWith('image/') || file.contentType?.startsWith('image/');
                   const token = sessionStorage.getItem('token');
-                  const baseUrl = import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-                  const inlineImageUrl = `${baseUrl}/tickets/${rawTicketId}/view/${file._id}?token=${token}`;
+                  const inlineImageUrl = `${API_BASE_URL}/tickets/${rawTicketId}/view/${file._id}?token=${encodeURIComponent(token || '')}`;
 
                   return (
                     <div key={file._id || i} className="bg-white dark:bg-black/30 border border-slate-200 dark:border-white/5 p-2.5 rounded-xl flex items-center justify-between shadow-xs gap-2">

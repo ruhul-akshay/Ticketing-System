@@ -5,6 +5,8 @@ import { useTicketStore } from '../../store/useTicketStore';
 import { useDepartmentStore } from '../../store/useDepartmentStore';
 import { Button } from '../../components/Button';
 import Badge from '../../components/ui/Badge';
+import { API_BASE_URL } from '../../api/mockAxios';
+import { extractDocxText } from '../../utils/docxPreview';
 
 export default function SolutionsDirectory() {
   const { tickets, fetchTickets, isLoading } = useTicketStore();
@@ -128,8 +130,7 @@ export default function SolutionsDirectory() {
     e.preventDefault();
     try {
       const token = sessionStorage.getItem('token');
-      const baseUrl = import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${ticketId}/attachment/${attachmentId}`, {
+      const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/attachment/${attachmentId}`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
@@ -158,16 +159,36 @@ export default function SolutionsDirectory() {
     e.preventDefault();
     try {
       const token = sessionStorage.getItem('token');
-      const baseUrl = import.meta.env.VITE_API_URL || 'https://ticketing-backend-61yr.onrender.com/api';
-      const response = await fetch(`${baseUrl}/tickets/${ticketId}/view/${attachmentId}`, {
+      const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/view/${attachmentId}`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
       });
       if (!response.ok) throw new Error('Failed to load preview');
       const blob = await response.blob();
+      
+      const ext = filename?.split('.')?.pop()?.toLowerCase() || '';
+      const isDocx = ext === 'docx';
+      
+      if (isDocx) {
+        try {
+          const arrayBuffer = await blob.arrayBuffer();
+          const extractedText = await extractDocxText(arrayBuffer);
+          if (extractedText) {
+            const textBlob = new Blob([extractedText], { type: 'text/plain;charset=utf-8' });
+            const textUrl = window.URL.createObjectURL(textBlob);
+            window.open(textUrl, '_blank');
+            setTimeout(() => window.URL.revokeObjectURL(textUrl), 60_000);
+            return;
+          }
+        } catch (docxErr) {
+          console.warn('DOCX preview failed, opening blob directly:', docxErr);
+        }
+      }
+      
       const url = window.URL.createObjectURL(blob);
       window.open(url, '_blank');
+      setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
     } catch (err) {
       console.error('Error viewing file:', err);
       alert('Failed to view file'); 

@@ -13,20 +13,18 @@ import { useTicketStore, mapTicketFromApi } from '../../../store/useTicketStore'
  * - Lets the consultant add extra CC emails and persist them.
  */
 export default function TicketCcEmailPanel({ ticket, rawTicketId }) {
-  if (!ticket) return null;
-
-  const existingCcEmails = ticket.original?.ccEmails || ticket.ccEmails || [];
-  const creatorEmail = ticket.original?.createdBy?.email || '';
+  const existingCcEmails = ticket?.original?.ccEmails || ticket?.ccEmails || [];
+  const creatorEmail = ticket?.original?.createdBy?.email || '';
   const clientDomain = creatorEmail.includes('@') ? creatorEmail.split('@')[1] : '';
 
   // Check if any CC email belongs to the same company domain as the reporter
   const clientCcs = clientDomain
     ? existingCcEmails.filter((e) => e.toLowerCase().endsWith('@' + clientDomain.toLowerCase()))
     : [];
-  const missingClientCc = clientDomain && clientCcs.length === 0 && existingCcEmails.length === 0;
-  const noClientCcInList = clientDomain && clientCcs.length === 0 && existingCcEmails.length > 0;
+  const missingClientCc = Boolean(clientDomain && clientCcs.length === 0 && existingCcEmails.length === 0);
+  const noClientCcInList = Boolean(clientDomain && clientCcs.length === 0 && existingCcEmails.length > 0);
 
-  // New emails the consultant is adding
+  // New emails the consultant is adding (hooks must run unconditionally)
   const [newEmails, setNewEmails] = useState(['']);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -37,6 +35,8 @@ export default function TicketCcEmailPanel({ ticket, rawTicketId }) {
   useEffect(() => {
     if (missingClientCc || noClientCcInList) setExpanded(true);
   }, [missingClientCc, noClientCcInList]);
+
+  if (!ticket) return null;
 
   const handleAddRow = () => setNewEmails((prev) => [...prev, '']);
   const handleRemoveRow = (i) =>
