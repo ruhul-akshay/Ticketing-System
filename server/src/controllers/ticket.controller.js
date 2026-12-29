@@ -96,11 +96,23 @@ export const viewAttachmentInline = asyncHandler(async (req, res) => {
   const attachment = await ticketService.downloadAttachment(req.user, req.params.ticketId, req.params.attachmentId);
   
   const viewableTypes = [
+    // Images (excluding SVG to prevent stored XSS when rendered inline)
     'image/jpeg',
     'image/png',
     'image/gif',
+    'image/webp',
+    'image/bmp',
+    // PDF
     'application/pdf',
-    'text/plain'
+    // Text-based (excluding text/html to prevent stored XSS when rendered inline)
+    'text/plain',
+    'text/csv',
+    'application/json',
+    // Office documents (client renders via XLSX / DOCX text extractor)
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',    // .xlsx
+    'application/vnd.ms-excel',                                              // .xls
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+    'application/msword'                                                     // .doc
   ];
 
   const canInline = viewableTypes.includes(attachment.mimeType);
@@ -112,7 +124,8 @@ export const viewAttachmentInline = asyncHandler(async (req, res) => {
       ? `inline; filename="${filename}"`
       : `attachment; filename="${filename}"`,
     'Content-Length': attachment.size,
-    'Cache-Control': 'private, max-age=3600'
+    'Cache-Control': 'private, max-age=3600',
+    'X-Content-Type-Options': 'nosniff'
   });
 
   res.send(attachment.data);

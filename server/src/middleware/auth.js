@@ -11,9 +11,13 @@ import { AppError } from '../utils/AppError.js';
 export const authenticate = async (req, res, next) => {
   try {
     const authHeader = req.header('Authorization');
+    const isAttachmentViewRequest = req.method === 'GET' && /^\/[^/]+\/view\/[^/]+$/.test(req.path);
+    const queryToken = isAttachmentViewRequest && typeof req.query?.token === 'string'
+      ? req.query.token
+      : null;
     const token = authHeader?.startsWith('Bearer ')
       ? authHeader.slice(7)   // more efficient than .replace()
-      : null;
+      : queryToken;
 
     if (!token) {
       return next(new AppError('Authentication required. Please log in again.', 401));

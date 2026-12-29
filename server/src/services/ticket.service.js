@@ -48,6 +48,8 @@ const getCleanIdString = (id) => {
   return (target || '').toString().trim().toLowerCase();
 };
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const matchIds = (id1, id2) => {
   const str1 = getCleanIdString(id1);
   const str2 = getCleanIdString(id2);
@@ -122,6 +124,10 @@ const isAuthorizedConsultant = (currentUser, ticket) => {
   const assignedId = ticket.assignedTo?._id || ticket.assignedTo;
   const isAssigned = matchIds(assignedId, currentUser._id);
 
+  const isMultiAssigned = ticket.assignedConsultants?.some(c =>
+    matchIds(c, currentUser._id)
+  );
+
   const isAssociated = ticket.assignmentHistory?.some(h => 
     matchIds(h.assignedTo, currentUser._id) ||
     matchIds(h.assignedBy, currentUser._id) ||
@@ -133,20 +139,26 @@ const isAuthorizedConsultant = (currentUser, ticket) => {
     matchIds(r.addedBy, currentUser._id)
   );
 
+  const isWorkLogAuthor = ticket.workLogs?.some(w =>
+    matchIds(w.addedBy, currentUser._id)
+  );
+
   const isCreator = matchIds(ticket.createdBy?._id || ticket.createdBy, currentUser._id);
 
   const isCcEmail = ticket.ccEmails?.some(email => 
     email && currentUser.email && email.trim().toLowerCase() === currentUser.email.trim().toLowerCase()
   );
 
-  const result = !!(isAssigned || isAssociated || isRemarkSender || isCcEmail || isCreator);
+  const result = !!(isAssigned || isMultiAssigned || isAssociated || isRemarkSender || isWorkLogAuthor || isCcEmail || isCreator);
 
   logger.debug('isAuthorizedConsultant evaluated', {
     ticketId:      ticket._id,
     currentUserId: currentUser._id,
     isAssigned,
+    isMultiAssigned,
     isAssociated,
     isRemarkSender,
+    isWorkLogAuthor,
     isCcEmail,
     isCreator,
     result,
@@ -241,7 +253,7 @@ export const getTickets = async (currentUser) => {
       { 'workLogs.addedBy': currentUser._id }
     ];
     if (currentUser.email) {
-      query.$or.push({ ccEmails: currentUser.email });
+      query.$or.push({ ccEmails: { $regex: new RegExp(`^${escapeRegex(currentUser.email.trim())}$`, 'i') } });
     }
   }
 
@@ -303,12 +315,12 @@ export const exportTicketsCSV = async (currentUser, filters = {}) => {
       { 'remarks.addedBy': currentUser._id }
     ];
     if (currentUser.email) {
-      query.$or.push({ ccEmails: currentUser.email });
+      query.$or.push({ ccEmails: { $regex: new RegExp(`^${escapeRegex(currentUser.email.trim())}$`, 'i') } });
     }
   }
 
   if (status && status !== 'all') {
-    query.status = { $regex: new RegExp(`^${status}$`, 'i') };
+    query.status = { $regex: new RegExp(`^${escapeRegex(status)}$`, 'i') };
   }
   if (priority && priority !== 'all') {
     query.priority = priority.toLowerCase();
@@ -320,7 +332,7 @@ export const exportTicketsCSV = async (currentUser, filters = {}) => {
     query.client = client;
   }
   if (search) {
-    const searchRegex = new RegExp(search, 'i');
+    const searchRegex = new RegExp(escapeRegex(search), 'i');
     const searchCond = [
       { ticketNumber: searchRegex },
       { title: searchRegex },
@@ -667,7 +679,7 @@ export const createTicket = async (currentUser, data, files = {}) => {
 
 export const updateTicket = async (currentUser, id, data, files = {}) => {
   if (!isValidObjectId(id)) {
-    throw new Error('Invalid ticket ID');
+    throw new AppError('Invalid ticket ID', 400);
   }
 
   const ticket = await Ticket.findById(id).populate([
@@ -686,8 +698,8 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
   }
 
   const oldStatus = ticket.status;
-  const creatorId = ticket.createdBy._id || ticket.createdBy;
-  const isCreator = creatorId.toString() === currentUser._id.toString();
+  const creatorId = ticket.createdBy?._id || ticket.createdBy;
+  const isCreator = Boolean(creatorId && creatorId.toString() === currentUser._id.toString());
   const reqUserRole = currentUser.role?.toLowerCase() || '';
   const isAdmin = ['consultant', 'clientuser', 'superadmin'].includes(reqUserRole);
 
@@ -707,7 +719,13 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
       throw new AppError('Access denied: You do not have permission to access this ticket.', 403);
     }
 
-    if (solution || workLog || workLogs) {
+    const hasSolution = typeof solution === 'string' && solution.trim().length > 0;
+    const hasWorkLog = Boolean(workLog && (typeof workLog !== 'string' || workLog.trim().length > 0));
+    const hasWorkLogs = Array.isArray(workLogs)
+      ? workLogs.length > 0
+      : Boolean(workLogs && workLogs !== '[]' && (typeof workLogs !== 'string' || workLogs.trim().length > 0));
+
+    if (hasSolution || hasWorkLog || hasWorkLogs) {
       throw new AppError('You can only add messages/remarks to this ticket.', 403);
     }
 
@@ -740,14 +758,17 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
     // Allow workLog-only updates even on resolved tickets so effort hours can be corrected/added
   }
   
-  if (restBody.status === 'resolved' && (!solution || solution.trim().length === 0) && !ticket.solution) {
+  if (restBody.status?.toLowerCase() === 'resolved' && (!solution || solution.trim().length === 0) && !ticket.solution) {
     throw new AppError("A written 'solution' is required to mark a ticket as resolved.", 400);
   }
 
   // Snapshot existing CC list before the update so we can detect newly added addresses
   const oldCcEmails = new Set((ticket.ccEmails || []).map(e => e.toLowerCase().trim()));
 
-  Object.assign(ticket, { ...restBody, solution });
+  Object.assign(ticket, restBody);
+  if (solution !== undefined) {
+    ticket.solution = solution;
+  }
 
   const hasRemarkText = remarks && typeof remarks === 'string' && remarks.trim().length > 0;
   const hasRemarkFiles = files && files.remarkAttachments && files.remarkAttachments.length > 0;
@@ -786,7 +807,7 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
   }
 
   let isFirstResolve = false;
-  if (ticket.status === 'resolved') {
+  if (ticket.status?.toLowerCase() === 'resolved') {
     isFirstResolve = !ticket.timeToSolve;
 
     // Always recalculate timeToSolve whenever workLogs change on a resolved ticket
@@ -931,8 +952,10 @@ export const updateTicket = async (currentUser, id, data, files = {}) => {
     { path: 'assignmentHistory.assignedTo', select: 'name email role' },
     { path: 'assignmentHistory.forwardedBy', select: 'name email role' },
     { path: 'assignmentHistory.forwardedTo', select: 'name email role' },
-    { path: 'workLogs.addedBy', select: 'name email role' }
-  ]);
+    { path: 'workLogs.addedBy', select: 'name email role' },
+    { path: 'client', select: 'name' },
+    { path: 'clientUser', select: 'name email' }
+  ]).select('-attachments.data -adminAttachments.data -supportingDocuments.data');
 
   const updatedObj = updatedDoc ? updatedDoc.toObject() : null;
   const roleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
@@ -1064,27 +1087,29 @@ export const markTicketAsOpened = async (currentUser, id) => {
 
   const role = currentUser.role?.toLowerCase()?.replace(/\s+/g, '') || '';
   if (['superadmin', 'consultant', 'admin'].includes(role)) {
-    if (!ticket.openedBy) {
-      ticket.openedBy = [];
-    }
-    const hasOpened = ticket.openedBy.some(userId => userId.toString() === currentUser._id.toString());
-    if (!hasOpened) {
-      ticket.openedBy.push(currentUser._id);
-      await ticket.save();
-    }
+    // Atomic $addToSet prevents Mongoose VersionError when concurrent requests open the same ticket
+    await Ticket.findByIdAndUpdate(id, { $addToSet: { openedBy: currentUser._id } });
   }
 
   const populated = await Ticket.findById(id).populate([
     { path: 'createdBy', select: 'name email clientName client', populate: { path: 'client', select: 'name' } },
     { path: 'assignedTo', select: 'name email role' },
+    { path: 'assignedConsultants', select: 'name email role' },
     { path: 'solvedBy', select: 'name email' },
     { path: 'department', select: 'name description categories' },
     { path: 'remarks.addedBy', select: 'name email role' },
     { path: 'assignmentHistory.assignedBy', select: 'name email role' },
     { path: 'assignmentHistory.assignedTo', select: 'name email role' },
     { path: 'assignmentHistory.forwardedBy', select: 'name email role' },
-    { path: 'assignmentHistory.forwardedTo', select: 'name email role' }
+    { path: 'assignmentHistory.forwardedTo', select: 'name email role' },
+    { path: 'workLogs.addedBy', select: 'name email role' },
+    { path: 'client', select: 'name' },
+    { path: 'clientUser', select: 'name email' }
   ]).select('-attachments.data -adminAttachments.data -supportingDocuments.data');
+
+  if (!populated) {
+    throw new AppError('Ticket not found', 404);
+  }
 
   const tObj = populated.toObject();
   return {
@@ -1116,7 +1141,7 @@ export const updateTicketStatusPatch = async (currentUser, id, { status, solutio
     throw new AppError('Access denied: You are not assigned or associated with this ticket.', 403);
   }
 
-  if (ticket.status === 'resolved') {
+  if (ticket.status?.toLowerCase() === 'resolved') {
     throw new AppError('Ticket is already resolved. Status cannot be changed.', 400);
   }
 
@@ -1127,12 +1152,16 @@ export const updateTicketStatusPatch = async (currentUser, id, { status, solutio
 
   let supportWarning = null;
 
-  if (status === 'resolved') {
+  if (status?.toLowerCase() === 'resolved') {
     const now = new Date();
     ticket.solvedAt = now;
     ticket.solvedBy = currentUser._id;
-    const msElapsed = now - ticket.createdAt;
-    ticket.timeToSolve = msElapsed;
+    if (ticket.workLogs && ticket.workLogs.length > 0) {
+      const totalHours = ticket.workLogs.reduce((acc, log) => acc + (log.hours || 0), 0);
+      ticket.timeToSolve = totalHours * 60 * 60 * 1000;
+    } else {
+      ticket.timeToSolve = now - ticket.createdAt;
+    }
 
     try {
       const clientId = ticket.createdBy?.client;
@@ -1268,8 +1297,13 @@ export const addRemarkOnly = async (currentUser, id, text, isInternal = false) =
   const updatedTicket = await Ticket.findById(ticket._id)
     .populate({ path: 'createdBy', select: 'name email role client', populate: { path: 'client', select: 'name contactEmail companyShortName' } })
     .populate({ path: 'assignedTo', select: 'name email role' })
+    .populate({ path: 'assignedConsultants', select: 'name email role' })
     .populate({ path: 'department', select: 'name' })
-    .populate({ path: 'remarks.addedBy', select: 'name email role' });
+    .populate({ path: 'remarks.addedBy', select: 'name email role' })
+    .populate({ path: 'workLogs.addedBy', select: 'name email role' })
+    .populate({ path: 'client', select: 'name' })
+    .populate({ path: 'clientUser', select: 'name email' })
+    .select('-attachments.data -adminAttachments.data -supportingDocuments.data');
 
   const updatedObj = updatedTicket ? updatedTicket.toObject() : null;
   const roleLower = (currentUser.role || '').toLowerCase().replace(/[\s_-]+/g, '');
@@ -1354,7 +1388,7 @@ export const assignTicket = async (currentUser, id, consultantId, remarks, ccCon
 
 export const forwardTicket = async (currentUser, id, consultantId, remarks, ccConsultantIds = []) => {
   const lowerRole = currentUser.role?.toLowerCase() || '';
-  if (!['consultant', 'clientuser', 'superadmin'].includes(lowerRole)) {
+  if (!['consultant', 'admin', 'clientuser', 'superadmin'].includes(lowerRole)) {
     throw new AppError('Only Consultants or Super Admins can forward tickets.', 403);
   }
 
@@ -1468,7 +1502,7 @@ export const getAttachments = async (currentUser, ticketId) => {
       { path: 'assignmentHistory.forwardedBy', select: 'name email role' },
       { path: 'assignmentHistory.forwardedTo', select: 'name email role' }
     ])
-    .select('attachments createdBy assignedTo assignmentHistory department');
+    .select('attachments createdBy assignedTo assignedConsultants assignmentHistory remarks ccEmails workLogs client clientUser isInternal isVisibleToClient department');
   if (!ticket) {
     throw new AppError('Ticket not found', 404);
   }
@@ -1642,6 +1676,10 @@ export const updateWorkLog = async (ticketId, logId, data, currentUser) => {
     throw new AppError('Ticket not found', 404);
   }
 
+  if (!isAuthorizedConsultant(currentUser, ticket)) {
+    throw new AppError('Access denied: You are not assigned or associated with this ticket.', 403);
+  }
+
   if (!ticket.workLogs) ticket.workLogs = [];
 
   const logIndex = ticket.workLogs.findIndex((l, idx) =>
@@ -1673,7 +1711,7 @@ export const updateWorkLog = async (ticketId, logId, data, currentUser) => {
     targetLog.hours = parsedHours;
   }
 
-  if (ticket.status === 'resolved' && ticket.workLogs.length > 0) {
+  if (ticket.status?.toLowerCase() === 'resolved' && ticket.workLogs.length > 0) {
     const totalHours = ticket.workLogs.reduce((acc, l) => acc + (l.hours || 0), 0);
     ticket.timeToSolve = totalHours * 3600000;
   }
@@ -1683,15 +1721,22 @@ export const updateWorkLog = async (ticketId, logId, data, currentUser) => {
   return await Ticket.findById(ticket._id).populate([
     { path: 'createdBy', select: 'name email clientName client', populate: { path: 'client', select: 'name' } },
     { path: 'assignedTo', select: 'name email role' },
+    { path: 'assignedConsultants', select: 'name email role' },
     { path: 'department', select: 'name' },
-    { path: 'workLogs.addedBy', select: 'name email role' }
-  ]);
+    { path: 'workLogs.addedBy', select: 'name email role' },
+    { path: 'client', select: 'name' },
+    { path: 'clientUser', select: 'name email' }
+  ]).select('-attachments.data -adminAttachments.data -supportingDocuments.data');
 };
 
 export const deleteWorkLog = async (ticketId, logId, currentUser) => {
   const ticket = await Ticket.findById(ticketId);
   if (!ticket) {
     throw new AppError('Ticket not found', 404);
+  }
+
+  if (!isAuthorizedConsultant(currentUser, ticket)) {
+    throw new AppError('Access denied: You are not assigned or associated with this ticket.', 403);
   }
 
   if (!ticket.workLogs) ticket.workLogs = [];
@@ -1716,7 +1761,7 @@ export const deleteWorkLog = async (ticketId, logId, currentUser) => {
 
   ticket.workLogs.splice(logIndex, 1);
 
-  if (ticket.status === 'resolved') {
+  if (ticket.status?.toLowerCase() === 'resolved') {
     if (ticket.workLogs.length > 0) {
       const totalHours = ticket.workLogs.reduce((acc, l) => acc + (l.hours || 0), 0);
       ticket.timeToSolve = totalHours * 3600000;
@@ -1730,7 +1775,10 @@ export const deleteWorkLog = async (ticketId, logId, currentUser) => {
   return await Ticket.findById(ticket._id).populate([
     { path: 'createdBy', select: 'name email clientName client', populate: { path: 'client', select: 'name' } },
     { path: 'assignedTo', select: 'name email role' },
+    { path: 'assignedConsultants', select: 'name email role' },
     { path: 'department', select: 'name' },
-    { path: 'workLogs.addedBy', select: 'name email role' }
-  ]);
+    { path: 'workLogs.addedBy', select: 'name email role' },
+    { path: 'client', select: 'name' },
+    { path: 'clientUser', select: 'name email' }
+  ]).select('-attachments.data -adminAttachments.data -supportingDocuments.data');
 };

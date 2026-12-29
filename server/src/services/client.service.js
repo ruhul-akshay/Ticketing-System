@@ -3,6 +3,9 @@ import ClientUser from '../models/ClientUser.js';
 import Ticket from '../models/Ticket.js';
 import bcrypt from 'bcryptjs';
 import { sendWelcomeCredentialsEmail } from '../utils/email.js';
+import { AppError } from '../utils/AppError.js';
+
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* ======================= HELPER: AUTO-CREATE CLIENT USER ======================= */
 const generatePassword = (length = 12) => {
@@ -109,7 +112,7 @@ export const getClients = async (currentUser, { status, erpName, search, sortBy 
         role: { $ne: 'superadmin' },
         $or: [
           { client: client._id },
-          { clientName: { $regex: new RegExp(`^${client.name}$`, 'i') } }
+          { clientName: { $regex: new RegExp(`^${escapeRegex(client.name)}$`, 'i') } }
         ]
       }).select('_id');
 
@@ -158,12 +161,12 @@ export const getMyClient = async (currentUser) => {
 
   if (!client && currentUser.clientName) {
     client = await Client.findOne({ 
-      name: { $regex: new RegExp(`^${currentUser.clientName}$`, 'i') } 
+      name: { $regex: new RegExp(`^${escapeRegex(currentUser.clientName)}$`, 'i') } 
     });
   }
 
   if (!client) {
-    throw new Error('You are not assigned to any client or client details not found');
+    throw new AppError('You are not assigned to any client or client details not found', 404);
   }
 
   const userTickets = await Ticket.countDocuments({ createdBy: currentUser._id });
@@ -181,14 +184,14 @@ export const getClientDetails = async (id) => {
     .populate('statusChangedBy', 'name email');
   
   if (!client) {
-    throw new Error('Client not found');
+    throw new AppError('Client not found', 404);
   }
 
   const employees = await ClientUser.find({
     role: { $ne: 'superadmin' },
     $or: [
       { client: client._id },
-      { clientName: { $regex: new RegExp(`^${client.name}$`, 'i') } }
+      { clientName: { $regex: new RegExp(`^${escapeRegex(client.name)}$`, 'i') } }
     ]
   }).select('-password -resetPasswordToken -resetPasswordExpires');
 
@@ -241,12 +244,12 @@ export const createClient = async (currentUser, data) => {
   const existingClient = await Client.findOne({ 
     $or: [
       { domain: domain.toLowerCase() },
-      { name: { $regex: new RegExp(`^${name}$`, 'i') } }
+      { name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') } }
     ]
   });
 
   if (existingClient) {
-    throw new Error('Client with this domain or name already exists');
+    throw new AppError('Client with this domain or name already exists', 409);
   }
 
   if (erpDetails) {
@@ -522,23 +525,30 @@ export const updateClientPatch = async (currentUser, id, data) => {
 export const deleteClient = async (id) => {
   const client = await Client.findById(id);
   if (!client) {
-    throw new Error('Client not found');
+    throw new AppError('Client not found', 404);
   }
 
-  const employeeCount = await ClientUser.countDocuments({
-    clientName: client.name
-  });
+  const clientUsers = await ClientUser.find({
+    $or: [
+      { client: client._id },
+      { clientName: client.name }
+    ]
+  }).select('_id');
 
-  if (employeeCount > 0) {
-    throw new Error('Cannot delete client with existing employees. Please reassign or delete employees first.');
+  if (clientUsers.length > 0) {
+    throw new AppError('Cannot delete client with existing employees. Please reassign or delete employees first.', 400);
   }
 
+  const userIds = clientUsers.map(u => u._id);
   const ticketsCount = await Ticket.countDocuments({
-    'createdBy.clientName': client.name
+    $or: [
+      { client: client._id },
+      ...(userIds.length > 0 ? [{ createdBy: { $in: userIds } }] : [])
+    ]
   });
 
   if (ticketsCount > 0) {
-    throw new Error('Cannot delete client with existing tickets. Please resolve or reassign tickets first.');
+    throw new AppError('Cannot delete client with existing tickets. Please resolve or reassign tickets first.', 400);
   }
 
   await Client.findByIdAndDelete(id);
@@ -555,7 +565,7 @@ export const refreshClientAnalytics = async (currentUser) => {
         role: { $ne: 'superadmin' },
         $or: [
           { client: client._id },
-          { clientName: { $regex: new RegExp(`^${client.name}$`, 'i') } }
+          { clientName: { $regex: new RegExp(`^${escapeRegex(client.name)}$`, 'i') } }
         ]
       }).select('_id');
       
@@ -616,7 +626,7 @@ export const getClientStatsOverview = async () => {
         role: { $ne: 'superadmin' },
         $or: [
           { client: client._id },
-          { clientName: { $regex: new RegExp(`^${client.name}$`, 'i') } }
+          { clientName: { $regex: new RegExp(`^${escapeRegex(client.name)}$`, 'i') } }
         ]
       }).select('_id');
 
